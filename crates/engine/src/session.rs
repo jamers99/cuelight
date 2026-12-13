@@ -1,0 +1,807 @@
+//! Everything that happens while the app runs: the show being edited, the cue
+//! list's playhead, live changes, master and blackout, and undo.
+//!
+//! The screens send [`Command`]s; the engine loop asks for the [`Session::look`]
+//! and [`Session::universe`] about 40 times a second.
+
+use serde::{Deserialize, Serialize};
+
+use crate::fixture::Library;
+use crate::playback::{cue_look, FadeStatus, Look, Playback};
+use crate::render::{render, simulate, SimLight, Universe};
+use crate::show::{Cue, CueId, LightLevel, Rgb, Scene, Show};
+
+/// A second GO within this many seconds is ignored.
+pub const GO_DEBOUNCE: f64 = 0.25;
+const UNDO_LIMIT: usize = 100;
+const DARK: f32 = 0.002;
+
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum Command {
+    Go,
+    Back,
+    GotoCue {
+        index: usize,
+    },
+    SetMaster {
+        value: f32,
+    },
+    SetBlackout {
+        on: bool,
+    },
+    /// Change lights live, on top of the cue. Cleared by the next GO unless
+    /// recorded.
+    SetLive {
+        lights: Vec<String>,
+        #[serde(default)]
+        intensity: Option<f32>,
+        #[serde(default)]
+        color: Option<Rgb>,
+    },
+    /// Drop live changes (all of them, or just these lights).
+    ClearLive {
+        #[serde(default)]
+        lights: Option<Vec<String>>,
+    },
+    /// Save what's on stage as a new scene and cue, right after the live cue.
+    RecordCue {
+        #[serde(default)]
+        name: Option<String>,
+    },
+    /// Save what's on stage into an existing cue's scene.
+    UpdateCue {
+        index: usize,
+    },
+    RenameCue {
+        index: usize,
+        name: String,
+    },
+    SetCueFade {
+        index: usize,
+        fade: f32,
+    },
+    DeleteCue {
+        index: usize,
+    },
+    MoveCue {
+        from: usize,
+        to: usize,
+    },
+    SetShowName {
+        name: String,
+    },
+    SetBackFade {
+        seconds: f32,
+    },
+    Undo,
+    Redo,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Outcome {
+    /// The show itself changed, so it needs saving.
+    pub show_changed: bool,
+    /// Something was ignored on purpose, like a GO bounce.
+    pub ignored: bool,
+}
+
+/// What the screens need to draw the cue list and controls.
+#[derive(Debug, Clone, Serialize)]
+pub struct State {
+    pub show: Show,
+    pub current: Option<usize>,
+    pub next: Option<usize>,
+    pub master: f32,
+    pub blackout: bool,
+    pub live: Vec<String>,
+    pub can_undo: bool,
+    pub can_redo: bool,
+}
+
+/// What changes every frame.
+#[derive(Debug, Clone, Serialize)]
+pub struct Frame {
+    pub lights: Vec<SimLight>,
+    /// Each light's level before master and blackout, for the sliders.
+    pub levels: Look,
+    pub fade: Option<FadeStatus>,
+}
+
+pub struct Session {
+    pub show: Show,
+    pub lib: Library,
+    playback: Playback,
+    live: Look,
+    master: f32,
+    blackout: bool,
+    undo: Vec<Show>,
+    redo: Vec<Show>,
+    last_go: Option<f64>,
+}
+
+fn bad(msg: impl Into<String>) -> Result<Outcome, String> {
+    Err(msg.into())
+}
+
+impl Session {
+    pub fn new(show: Show, lib: Library) -> Self {
+        Session {
+            show,
+            lib,
+            playback: Playback::default(),
+            live: Look::new(),
+            master: 1.0,
+            blackout: false,
+            undo: Vec::new(),
+            redo: Vec::new(),
+            last_go: None,
+        }
+    }
+
+    pub fn current(&self) -> Option<usize> {
+        self.playback.current()
+    }
+
+    pub fn current_cue_id(&self) -> Option<CueId> {
+        self.current()
+            .and_then(|i| self.show.cues.get(i))
+            .map(|c| c.id)
+    }
+
+    pub fn master(&self) -> f32 {
+        self.master
+    }
+
+    pub fn blackout(&self) -> bool {
+        self.blackout
+    }
+
+    /// Put the stage back at a cue straight away, with no fade. Used to resume
+    /// after a crash so the lights never drop to dark.
+    pub fn resume_at(&mut self, cue: Option<CueId>, master: f32) {
+        let index = cue.and_then(|id| self.show.cues.iter().position(|c| c.id == id));
+        self.playback.jump(index);
+        self.master = master.clamp(0.0, 1.0);
+    }
+
+    /// Swap in a different show (open or new), starting dark.
+    pub fn replace_show(&mut self, show: Show) {
+        self.show = show;
+        self.playback = Playback::default();
+        self.live.clear();
+        self.undo.clear();
+        self.redo.clear();
+    }
+
+    /// The cue list's look with live changes on top, before master/blackout.
+    pub fn look(&self, now: f64) -> Look {
+        let mut look = self.playback.look(&self.show, now);
+        for (id, level) in &self.live {
+            if let Some(l) = look.get_mut(id) {
+                *l = *level;
+            }
+        }
+        look
+    }
+
+    pub fn universe(&self, now: f64) -> Universe {
+        render(
+            &self.show,
+            &self.lib,
+            &self.look(now),
+            self.master,
+            self.blackout,
+        )
+    }
+
+    pub fn frame(&self, now: f64) -> (Universe, Frame) {
+        let levels = self.look(now);
+        let universe = render(&self.show, &self.lib, &levels, self.master, self.blackout);
+        let lights = simulate(&self.show, &self.lib, &universe);
+        let frame = Frame {
+            lights,
+            levels,
+            fade: self.playback.fade_status(now),
+        };
+        (universe, frame)
+    }
+
+    pub fn state(&self) -> State {
+        State {
+            show: self.show.clone(),
+            current: self.current(),
+            next: self.playback.next(&self.show),
+            master: self.master,
+            blackout: self.blackout,
+            live: self.live.keys().cloned().collect(),
+            can_undo: !self.undo.is_empty(),
+            can_redo: !self.redo.is_empty(),
+        }
+    }
+
+    fn checkpoint(&mut self) {
+        self.undo.push(self.show.clone());
+        if self.undo.len() > UNDO_LIMIT {
+            self.undo.remove(0);
+        }
+        self.redo.clear();
+    }
+
+    /// After the cue list changes, keep the playhead on the same cue.
+    fn follow(&mut self, cue: Option<CueId>) {
+        let index = cue.and_then(|id| self.show.cues.iter().position(|c| c.id == id));
+        self.playback.set_current_index(index);
+    }
+
+    fn check_cue(&self, index: usize) -> Result<(), String> {
+        if index < self.show.cues.len() {
+            Ok(())
+        } else {
+            Err(format!("there's no cue {}", index + 1))
+        }
+    }
+
+    fn fade_to(&mut self, index: Option<usize>, fade: f32, now: f64) {
+        let from = self.look(now);
+        self.live.clear();
+        self.playback.goto(index, from, fade, now);
+    }
+
+    /// What's on stage, as scene levels (lights that are off are left out).
+    fn stage_levels(&self, now: f64) -> std::collections::BTreeMap<String, LightLevel> {
+        self.look(now)
+            .into_iter()
+            .filter(|(_, l)| l.intensity > DARK)
+            .collect()
+    }
+
+    pub fn apply(&mut self, cmd: Command, now: f64) -> Result<Outcome, String> {
+        let done = Outcome::default();
+        let changed = Outcome {
+            show_changed: true,
+            ignored: false,
+        };
+        match cmd {
+            Command::Go => {
+                if self
+                    .last_go
+                    .is_some_and(|t| now - t < GO_DEBOUNCE && now >= t)
+                {
+                    return Ok(Outcome {
+                        ignored: true,
+                        ..done
+                    });
+                }
+                self.last_go = Some(now);
+                match self.playback.next(&self.show) {
+                    Some(n) => {
+                        let fade = self.show.cues[n].fade;
+                        self.fade_to(Some(n), fade, now);
+                        Ok(done)
+                    }
+                    None => Ok(Outcome {
+                        ignored: true,
+                        ..done
+                    }),
+                }
+            }
+            Command::Back => {
+                let Some(i) = self.current() else {
+                    return Ok(Outcome {
+                        ignored: true,
+                        ..done
+                    });
+                };
+                let target = i.checked_sub(1);
+                let fade = self.show.settings.back_fade;
+                self.fade_to(target, fade, now);
+                Ok(done)
+            }
+            Command::GotoCue { index } => {
+                self.check_cue(index)?;
+                let fade = self.show.cues[index].fade;
+                self.fade_to(Some(index), fade, now);
+                Ok(done)
+            }
+            Command::SetMaster { value } => {
+                if !value.is_finite() {
+                    return bad("master must be a number");
+                }
+                self.master = value.clamp(0.0, 1.0);
+                Ok(done)
+            }
+            Command::SetBlackout { on } => {
+                self.blackout = on;
+                Ok(done)
+            }
+            Command::SetLive {
+                lights,
+                intensity,
+                color,
+            } => {
+                if let Some(missing) = lights.iter().find(|id| self.show.light(id).is_none()) {
+                    return bad(format!("there's no light \"{missing}\""));
+                }
+                if intensity.is_some_and(|i| !i.is_finite()) {
+                    return bad("brightness must be a number");
+                }
+                let stage = self.look(now);
+                for id in lights {
+                    let mut level = self
+                        .live
+                        .get(&id)
+                        .or_else(|| stage.get(&id))
+                        .copied()
+                        .unwrap_or(LightLevel::OFF);
+                    if let Some(i) = intensity {
+                        level.intensity = i.clamp(0.0, 1.0);
+                    }
+                    if let Some(c) = color {
+                        level.color = c;
+                    }
+                    self.live.insert(id, level);
+                }
+                Ok(done)
+            }
+            Command::ClearLive { lights } => {
+                match lights {
+                    None => self.live.clear(),
+                    Some(ids) => {
+                        for id in ids {
+                            self.live.remove(&id);
+                        }
+                    }
+                }
+                Ok(done)
+            }
+            Command::RecordCue { name } => {
+                let levels = self.stage_levels(now);
+                self.checkpoint();
+                let at = match self.current() {
+                    Some(i) => i + 1,
+                    None => self.show.cues.len(),
+                };
+                let name = name
+                    .map(|n| n.trim().to_string())
+                    .filter(|n| !n.is_empty())
+                    .unwrap_or_else(|| format!("Cue {}", self.show.cues.len() + 1));
+                let scene_id = self.show.take_id();
+                self.show.scenes.push(Scene {
+                    id: scene_id,
+                    name: name.clone(),
+                    levels,
+                });
+                let cue_id = self.show.take_id();
+                let fade = self.show.settings.default_fade;
+                self.show.cues.insert(
+                    at,
+                    Cue {
+                        id: cue_id,
+                        name,
+                        scene: scene_id,
+                        fade,
+                    },
+                );
+                self.live.clear();
+                self.playback.jump(Some(at));
+                Ok(changed)
+            }
+            Command::UpdateCue { index } => {
+                self.check_cue(index)?;
+                let levels = self.stage_levels(now);
+                self.checkpoint();
+                let scene_id = self.show.cues[index].scene;
+                if let Some(scene) = self.show.scene_mut(scene_id) {
+                    scene.levels = levels;
+                }
+                if self.current() == Some(index) {
+                    self.live.clear();
+                    self.playback.jump(Some(index));
+                }
+                Ok(changed)
+            }
+            Command::RenameCue { index, name } => {
+                self.check_cue(index)?;
+                let name = name.trim().to_string();
+                if name.is_empty() {
+                    return bad("a cue needs a name");
+                }
+                self.checkpoint();
+                let scene_id = self.show.cues[index].scene;
+                self.show.cues[index].name = name.clone();
+                if let Some(s) = self.show.scene_mut(scene_id) {
+                    s.name = name;
+                }
+                Ok(changed)
+            }
+            Command::SetCueFade { index, fade } => {
+                self.check_cue(index)?;
+                if !fade.is_finite() || !(0.0..=600.0).contains(&fade) {
+                    return bad("fade time must be between 0 and 600 seconds");
+                }
+                self.checkpoint();
+                self.show.cues[index].fade = fade;
+                Ok(changed)
+            }
+            Command::DeleteCue { index } => {
+                self.check_cue(index)?;
+                self.checkpoint();
+                let current = self.current();
+                let keep = self.current_cue_id();
+                self.show.cues.remove(index);
+                self.show.prune_scenes();
+                if current == Some(index) {
+                    // The live cue went away: settle on the one before it.
+                    let target = index.checked_sub(1);
+                    let fade = self.show.settings.back_fade;
+                    self.fade_to(target, fade, now);
+                } else {
+                    self.follow(keep);
+                }
+                Ok(changed)
+            }
+            Command::MoveCue { from, to } => {
+                self.check_cue(from)?;
+                self.check_cue(to)?;
+                if from == to {
+                    return Ok(done);
+                }
+                self.checkpoint();
+                let keep = self.current_cue_id();
+                let cue = self.show.cues.remove(from);
+                self.show.cues.insert(to, cue);
+                self.follow(keep);
+                Ok(changed)
+            }
+            Command::SetShowName { name } => {
+                let name = name.trim().to_string();
+                if name.is_empty() {
+                    return bad("the show needs a name");
+                }
+                self.checkpoint();
+                self.show.name = name;
+                Ok(changed)
+            }
+            Command::SetBackFade { seconds } => {
+                if !seconds.is_finite() || !(0.0..=60.0).contains(&seconds) {
+                    return bad("Back fade must be between 0 and 60 seconds");
+                }
+                self.checkpoint();
+                self.show.settings.back_fade = seconds;
+                Ok(changed)
+            }
+            Command::Undo => self.swap_history(true, now),
+            Command::Redo => self.swap_history(false, now),
+        }
+    }
+
+    fn swap_history(&mut self, undo: bool, now: f64) -> Result<Outcome, String> {
+        let on_stage = self.playback.look(&self.show, now);
+        let keep = self.current_cue_id();
+        let (from, to) = if undo {
+            (&mut self.undo, &mut self.redo)
+        } else {
+            (&mut self.redo, &mut self.undo)
+        };
+        let Some(prev) = from.pop() else {
+            return Ok(Outcome {
+                ignored: true,
+                ..Outcome::default()
+            });
+        };
+        to.push(std::mem::replace(&mut self.show, prev));
+        self.follow(keep);
+        if keep.is_some() && self.current().is_none() {
+            // The live cue doesn't exist in this version: fade it out.
+            let fade = self.show.settings.back_fade;
+            self.playback.goto(None, on_stage, fade, now);
+        }
+        Ok(Outcome {
+            show_changed: true,
+            ignored: false,
+        })
+    }
+
+    /// The look a cue would show, for previews.
+    pub fn cue_look(&self, index: usize) -> Look {
+        cue_look(&self.show, index)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn session() -> Session {
+        Session::new(Show::church_rig("t"), Library::builtin())
+    }
+
+    fn red() -> Rgb {
+        Rgb::new(255, 0, 0)
+    }
+
+    /// Build two cues: Q12 left-left red, then fresnels up.
+    fn two_cues(s: &mut Session) {
+        s.apply(
+            Command::SetLive {
+                lights: vec!["q12-ll".into()],
+                intensity: Some(1.0),
+                color: Some(red()),
+            },
+            0.0,
+        )
+        .unwrap();
+        s.apply(
+            Command::RecordCue {
+                name: Some("Red".into()),
+            },
+            0.0,
+        )
+        .unwrap();
+        s.apply(
+            Command::SetLive {
+                lights: vec!["q12-ll".into()],
+                intensity: Some(0.0),
+                color: None,
+            },
+            0.0,
+        )
+        .unwrap();
+        s.apply(
+            Command::SetLive {
+                lights: vec!["fresnel-l".into(), "fresnel-r".into()],
+                intensity: Some(0.8),
+                color: None,
+            },
+            0.0,
+        )
+        .unwrap();
+        s.apply(Command::RecordCue { name: None }, 0.0).unwrap();
+    }
+
+    #[test]
+    fn record_builds_a_cue_list() {
+        let mut s = session();
+        two_cues(&mut s);
+        let names: Vec<_> = s.show.cues.iter().map(|c| c.name.as_str()).collect();
+        assert_eq!(names, ["Red", "Cue 2"]);
+        assert_eq!(s.current(), Some(1));
+        assert_eq!(s.show.scenes.len(), 2);
+        // Second scene only lists the lights that are on.
+        let sc = s.show.scene(s.show.cues[1].scene).unwrap();
+        assert_eq!(
+            sc.levels.keys().collect::<Vec<_>>(),
+            ["fresnel-l", "fresnel-r"]
+        );
+        assert!(s.state().live.is_empty());
+    }
+
+    #[test]
+    fn go_and_back_walk_the_list() {
+        let mut s = session();
+        two_cues(&mut s);
+        s.apply(Command::GotoCue { index: 0 }, 10.0).unwrap();
+        assert_eq!(s.current(), Some(0));
+        s.apply(Command::Go, 20.0).unwrap();
+        assert_eq!(s.current(), Some(1));
+        // Default fade is 3 s.
+        let mid = s.look(21.5);
+        assert!((mid["fresnel-l"].intensity - 0.4).abs() < 1e-5);
+        s.apply(Command::Back, 30.0).unwrap();
+        assert_eq!(s.current(), Some(0));
+        s.apply(Command::Back, 40.0).unwrap();
+        assert_eq!(s.current(), None);
+        // Back from the top does nothing.
+        assert!(s.apply(Command::Back, 50.0).unwrap().ignored);
+    }
+
+    #[test]
+    fn go_ignores_a_bounce() {
+        let mut s = session();
+        two_cues(&mut s);
+        s.apply(Command::GotoCue { index: 0 }, 0.0).unwrap();
+        // GotoCue isn't a GO, so the first GO always counts.
+        assert!(!s.apply(Command::Go, 1.0).unwrap().ignored);
+        s.apply(Command::Back, 1.05).unwrap();
+        assert!(s.apply(Command::Go, 1.1).unwrap().ignored);
+        assert_eq!(s.current(), Some(0));
+        assert!(!s.apply(Command::Go, 1.3).unwrap().ignored);
+        assert_eq!(s.current(), Some(1));
+    }
+
+    #[test]
+    fn go_at_the_end_does_nothing() {
+        let mut s = session();
+        two_cues(&mut s);
+        assert!(s.apply(Command::Go, 5.0).unwrap().ignored);
+        assert_eq!(s.current(), Some(1));
+    }
+
+    #[test]
+    fn live_changes_clear_on_go() {
+        let mut s = session();
+        two_cues(&mut s);
+        s.apply(Command::GotoCue { index: 0 }, 0.0).unwrap();
+        s.apply(
+            Command::SetLive {
+                lights: vec!["q12-rr".into()],
+                intensity: Some(1.0),
+                color: Some(Rgb::new(0, 0, 255)),
+            },
+            5.0,
+        )
+        .unwrap();
+        assert_eq!(s.look(5.0)["q12-rr"].intensity, 1.0);
+        s.apply(Command::Go, 10.0).unwrap();
+        assert!(s.state().live.is_empty());
+        // It fades out from where it was rather than snapping off.
+        assert!(s.look(10.0)["q12-rr"].intensity > 0.99);
+        assert_eq!(s.look(13.0)["q12-rr"].intensity, 0.0);
+    }
+
+    #[test]
+    fn set_live_keeps_what_you_didnt_change() {
+        let mut s = session();
+        two_cues(&mut s);
+        s.apply(Command::GotoCue { index: 0 }, 0.0).unwrap();
+        s.apply(
+            Command::SetLive {
+                lights: vec!["q12-ll".into()],
+                intensity: Some(0.3),
+                color: None,
+            },
+            10.0,
+        )
+        .unwrap();
+        let l = s.look(10.0)["q12-ll"];
+        assert_eq!(l.color, red());
+        assert!((l.intensity - 0.3).abs() < 1e-6);
+    }
+
+    #[test]
+    fn update_cue_saves_live_changes() {
+        let mut s = session();
+        two_cues(&mut s);
+        s.apply(
+            Command::SetLive {
+                lights: vec!["q12-lr".into()],
+                intensity: Some(0.6),
+                color: Some(Rgb::new(0, 255, 0)),
+            },
+            0.0,
+        )
+        .unwrap();
+        s.apply(Command::UpdateCue { index: 1 }, 0.0).unwrap();
+        assert!(s.state().live.is_empty());
+        assert_eq!(s.cue_look(1)["q12-lr"].color, Rgb::new(0, 255, 0));
+    }
+
+    #[test]
+    fn master_and_blackout_reach_the_output() {
+        let mut s = session();
+        two_cues(&mut s);
+        // Cue 2 is live: fresnels at 0.8.
+        assert_eq!(s.universe(0.0)[0], 204);
+        s.apply(Command::SetMaster { value: 0.5 }, 0.0).unwrap();
+        assert_eq!(s.universe(0.0)[0], 102);
+        s.apply(Command::SetBlackout { on: true }, 0.0).unwrap();
+        assert_eq!(s.universe(0.0)[0], 0);
+        s.apply(Command::SetBlackout { on: false }, 0.0).unwrap();
+        assert_eq!(s.universe(0.0)[0], 102);
+    }
+
+    #[test]
+    fn blackout_lets_fades_run_underneath() {
+        let mut s = session();
+        two_cues(&mut s);
+        s.apply(Command::GotoCue { index: 0 }, 0.0).unwrap();
+        s.apply(Command::SetBlackout { on: true }, 1.0).unwrap();
+        s.apply(Command::Go, 2.0).unwrap();
+        s.apply(Command::SetBlackout { on: false }, 10.0).unwrap();
+        assert_eq!(s.universe(10.0)[0], 204);
+    }
+
+    #[test]
+    fn delete_and_move_keep_the_playhead_on_the_same_cue() {
+        let mut s = session();
+        two_cues(&mut s);
+        s.apply(
+            Command::RecordCue {
+                name: Some("Third".into()),
+            },
+            0.0,
+        )
+        .unwrap();
+        // List: Red, Cue 2, Third (live).
+        s.apply(Command::MoveCue { from: 2, to: 0 }, 0.0).unwrap();
+        assert_eq!(s.show.cues[0].name, "Third");
+        assert_eq!(s.current(), Some(0));
+        s.apply(Command::DeleteCue { index: 2 }, 0.0).unwrap();
+        assert_eq!(s.current(), Some(0));
+        assert_eq!(s.show.cues.len(), 2);
+        assert_eq!(s.show.scenes.len(), 2);
+    }
+
+    #[test]
+    fn deleting_the_live_cue_settles_on_the_one_before() {
+        let mut s = session();
+        two_cues(&mut s);
+        s.apply(Command::DeleteCue { index: 1 }, 0.0).unwrap();
+        assert_eq!(s.current(), Some(0));
+    }
+
+    #[test]
+    fn undo_and_redo() {
+        let mut s = session();
+        two_cues(&mut s);
+        s.apply(
+            Command::RenameCue {
+                index: 0,
+                name: "Opening".into(),
+            },
+            0.0,
+        )
+        .unwrap();
+        s.apply(Command::Undo, 0.0).unwrap();
+        assert_eq!(s.show.cues[0].name, "Red");
+        s.apply(Command::Redo, 0.0).unwrap();
+        assert_eq!(s.show.cues[0].name, "Opening");
+        // Undo the second record: the live cue goes away, so it fades out.
+        s.apply(Command::Undo, 0.0).unwrap();
+        s.apply(Command::Undo, 1.0).unwrap();
+        assert_eq!(s.show.cues.len(), 1);
+        assert_eq!(s.current(), None);
+        assert!(s.look(1.0)["fresnel-l"].intensity > 0.7);
+        assert_eq!(s.look(3.0)["fresnel-l"].intensity, 0.0);
+    }
+
+    #[test]
+    fn resume_jumps_with_no_fade() {
+        let mut s = session();
+        two_cues(&mut s);
+        let id = s.show.cues[1].id;
+        let mut fresh = Session::new(s.show.clone(), Library::builtin());
+        fresh.resume_at(Some(id), 0.7);
+        assert_eq!(fresh.current(), Some(1));
+        assert_eq!(fresh.look(0.0)["fresnel-l"].intensity, 0.8);
+        assert_eq!(fresh.master(), 0.7);
+    }
+
+    #[test]
+    fn rejects_bad_input() {
+        let mut s = session();
+        assert!(s.apply(Command::GotoCue { index: 3 }, 0.0).is_err());
+        assert!(s
+            .apply(
+                Command::SetLive {
+                    lights: vec!["nope".into()],
+                    intensity: Some(1.0),
+                    color: None
+                },
+                0.0
+            )
+            .is_err());
+        assert!(s
+            .apply(Command::SetMaster { value: f32::NAN }, 0.0)
+            .is_err());
+    }
+
+    #[test]
+    fn commands_read_from_json() {
+        let c: Command = serde_json::from_str(r#"{"type":"go"}"#).unwrap();
+        assert_eq!(c, Command::Go);
+        let c: Command = serde_json::from_str(
+            r#"{"type":"set_live","lights":["q12-ll"],"color":{"r":1,"g":2,"b":3}}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            c,
+            Command::SetLive {
+                lights: vec!["q12-ll".into()],
+                intensity: None,
+                color: Some(Rgb::new(1, 2, 3))
+            }
+        );
+    }
+}

@@ -1,0 +1,11 @@
+[package]
+name = "engine"
+description = "Lights, scenes, cues, fades and the simulator. No screens, no hardware."
+edition.workspace = true
+version.workspace = true
+publish.workspace = true
+
+[dependencies]
+quick-xml = "0.37"
+serde = { workspace = true }
+serde_json = { workspace = true }

@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE FixtureDefinition>
+<!--
+  Written for this app from the Chauvet EVE F-50Z user manual (Rev. 4).
+  Not from QLC+'s library, which has no EVE F-50Z.
+  UNVERIFIED: the Strobe and Dimmer Speed value ranges are best guesses.
+  Check them against the manual's DMX chart (or James's own .qxf) and fix here.
+-->
+<FixtureDefinition xmlns="http://www.qlcplus.org/FixtureDefinition">
+ <Creator>
+  <Name>simple-lights</Name>
+  <Version>0.1</Version>
+  <Author>simple-lights</Author>
+ </Creator>
+ <Manufacturer>Chauvet</Manufacturer>
+ <Model>EVE F-50Z</Model>
+ <Type>Dimmer</Type>
+ <Channel Name="Dimmer" Preset="IntensityMasterDimmer"/>
+ <Channel Name="Strobe">
+  <Group Byte="0">Shutter</Group>
+  <Capability Min="0" Max="10" Preset="ShutterOpen">No function</Capability>
+  <Capability Min="11" Max="255" Preset="StrobeSlowToFast">Strobe, slow to fast</Capability>
+ </Channel>
+ <Channel Name="Dimmer Speed">
+  <Group Byte="0">Speed</Group>
+  <Capability Min="0" Max="51">Dimmer speed set from display menu</Capability>
+  <Capability Min="52" Max="101">Dimmer speed mode off</Capability>
+  <Capability Min="102" Max="255">Dimmer speed modes 1 to 3</Capability>
+ </Channel>
+ <Mode Name="3 Channel">
+  <Channel Number="0">Dimmer</Channel>
+  <Channel Number="1">Strobe</Channel>
+  <Channel Number="2">Dimmer Speed</Channel>
+ </Mode>
+ <Mode Name="1 Channel">
+  <Channel Number="0">Dimmer</Channel>
+ </Mode>
+ <Physical>
+  <Bulb Type="LED" Lumens="0" ColourTemperature="3200"/>
+  <Dimensions Weight="3.9" Width="0" Height="0" Depth="0"/>
+  <Lens Name="Fresnel" DegreesMin="17" DegreesMax="50"/>
+  <Focus Type="Fixed" PanMax="0" TiltMax="0"/>
+  <Technical PowerConsumption="0" DmxConnector="3-pin"/>
+ </Physical>
+</FixtureDefinition>
