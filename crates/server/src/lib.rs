@@ -43,7 +43,9 @@ pub struct Config {
     pub show: Option<PathBuf>,
     /// The built screens (`ui/dist`).
     pub ui_dir: Option<PathBuf>,
-    pub output: OutputKind,
+    /// Where to send. `None` uses whatever was picked last time (simulator
+    /// the very first time), so a restart at church keeps driving the box.
+    pub output: Option<OutputKind>,
     pub enttec_port: Option<PathBuf>,
     /// Also accept the Vite dev server's pages.
     pub dev: bool,
@@ -85,7 +87,7 @@ impl Default for Config {
             data_dir: Config::default_data_dir(),
             show: None,
             ui_dir: Config::default_ui_dir(),
-            output: OutputKind::Sim,
+            output: None,
             enttec_port: None,
             dev: false,
         }
@@ -224,18 +226,42 @@ impl App {
         }
     }
 
-    fn remember_last_show(&self, path: &Path) {
-        let json = serde_json::json!({ "last_show": path });
+    fn read_settings(&self) -> serde_json::Map<String, serde_json::Value> {
+        std::fs::read(self.settings_path())
+            .ok()
+            .and_then(|b| serde_json::from_slice(&b).ok())
+            .unwrap_or_default()
+    }
+
+    fn remember(&self, key: &str, value: serde_json::Value) {
+        let mut settings = self.read_settings();
+        if settings.get(key) == Some(&value) {
+            return;
+        }
+        settings.insert(key.into(), value);
         let _ = showfile::write_atomic(
             &self.settings_path(),
-            serde_json::to_string_pretty(&json).unwrap().as_bytes(),
+            serde_json::to_string_pretty(&settings).unwrap().as_bytes(),
         );
     }
 
+    fn remember_last_show(&self, path: &Path) {
+        self.remember("last_show", serde_json::json!(path));
+    }
+
+    pub(crate) fn remember_output(&self, kind: OutputKind) {
+        self.remember("output", serde_json::json!(kind));
+    }
+
     fn last_show(&self) -> Option<PathBuf> {
-        let bytes = std::fs::read(self.settings_path()).ok()?;
-        let v: serde_json::Value = serde_json::from_slice(&bytes).ok()?;
-        v.get("last_show")?.as_str().map(PathBuf::from)
+        self.read_settings()
+            .get("last_show")?
+            .as_str()
+            .map(PathBuf::from)
+    }
+
+    fn last_output(&self) -> Option<OutputKind> {
+        serde_json::from_value(self.read_settings().get("output")?.clone()).ok()
     }
 
     /// Keep the resume file in step with the live cue and master.
@@ -404,7 +430,11 @@ pub async fn start(config: Config) -> std::io::Result<Running> {
             }
         }
         inner.show_path = show_path;
-        inner.output = Output::open(config.output, config.enttec_port.clone());
+        let kind = config
+            .output
+            .or_else(|| dirs_probe.last_output())
+            .unwrap_or(OutputKind::Sim);
+        inner.output = Output::open(kind, config.enttec_port.clone());
         inner.enttec_port = config.enttec_port.clone();
     }
     let app = Arc::new(dirs_probe);

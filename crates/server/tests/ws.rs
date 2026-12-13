@@ -34,7 +34,7 @@ fn config(data: &std::path::Path) -> Config {
         data_dir: data.to_path_buf(),
         show: None,
         ui_dir: Some(ui),
-        output: OutputKind::Sim,
+        output: Some(OutputKind::Sim),
         enttec_port: None,
         dev: false,
     }
@@ -318,4 +318,25 @@ async fn autosaves_after_a_change() {
     assert!(saved.contains("Autosaved"));
     running.shutdown().await;
     let _ = std::fs::remove_dir_all(data);
+}
+
+#[tokio::test]
+async fn remembers_the_output_after_a_restart() {
+    let data = temp_dir("output");
+    let running = server::start(config(&data)).await.unwrap();
+    let mut ws = connect(&format!("ws://{}/ws", running.addr)).await;
+    send(&mut ws, json!({"type": "set_output", "output": "enttec"})).await;
+    state_where(&mut ws, |v| v["meta"]["output"] == "enttec").await;
+    drop(ws);
+    running.shutdown().await;
+
+    // No --sim or --enttec this time: it should pick the box again.
+    let mut again = config(&data);
+    again.output = None;
+    let running = server::start(again).await.unwrap();
+    let mut ws = connect(&format!("ws://{}/ws", running.addr)).await;
+    let state = next_of(&mut ws, "state").await;
+    assert_eq!(state["meta"]["output"], "enttec");
+    drop(ws);
+    running.shutdown().await;
 }

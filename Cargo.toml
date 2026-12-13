@@ -1,6 +1,9 @@
 [workspace]
 resolver = "2"
-members = ["crates/dmx-output", "crates/dmx-test", "crates/engine", "crates/server"]
+members = ["crates/app", "crates/dmx-output", "crates/dmx-test", "crates/engine", "crates/server"]
+# The window app needs WebKitGTK to build, so plain `cargo build` and
+# `cargo test` skip it. Build it with `cargo build -p app`.
+default-members = ["crates/dmx-output", "crates/dmx-test", "crates/engine", "crates/server"]
 
 [workspace.package]
 edition = "2021"

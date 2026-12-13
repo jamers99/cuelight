@@ -1,0 +1,24 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Lights",
+  "identifier": "com.jamers99.simple-lights",
+  "build": {
+    "frontendDist": "loading"
+  },
+  "app": {
+    "windows": [],
+    "security": {
+      "csp": null
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["deb", "appimage"],
+    "icon": ["icons/icon.png"],
+    "resources": {
+      "../../ui/dist/": "ui/"
+    },
+    "category": "Utility",
+    "shortDescription": "Simple stage lighting"
+  }
+}

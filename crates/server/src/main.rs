@@ -11,7 +11,9 @@ Run the lighting app's engine and screens.
 
 Usage: simple-lights [options]
 
-  --enttec            Send to the ENTTEC DMX USB Pro (default: simulator only)
+  --enttec            Send to the ENTTEC DMX USB Pro
+  --sim               Simulator only, no box
+                      (with neither, it uses whatever was picked last time)
   --enttec-port PATH  Use this port instead of finding the box
   --port N            Serve on 127.0.0.1:N (default 7700, 0 for any free port)
   --show PATH         Open this show file
@@ -32,9 +34,10 @@ fn parse(args: &[String]) -> Result<Config, String> {
     };
     while i < args.len() {
         match args[i].as_str() {
-            "--enttec" => config.output = OutputKind::Enttec,
+            "--enttec" => config.output = Some(OutputKind::Enttec),
+            "--sim" => config.output = Some(OutputKind::Sim),
             "--enttec-port" => {
-                config.output = OutputKind::Enttec;
+                config.output = Some(OutputKind::Enttec);
                 config.enttec_port = Some(PathBuf::from(value(&mut i, "--enttec-port")?));
             }
             "--port" => {

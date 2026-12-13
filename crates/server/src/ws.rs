@@ -209,6 +209,7 @@ fn server_command(app: &App, cmd: ServerCommand) -> Result<(), String> {
                 let port = inner.enttec_port.clone();
                 inner.output = Output::open(output, port);
             }
+            app.remember_output(output);
             Ok(())
         }
         ServerCommand::SetShowMode { on } => {
