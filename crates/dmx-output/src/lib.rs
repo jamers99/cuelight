@@ -11,4 +11,4 @@ pub mod sender;
 
 pub use enttec::{Universe, UNIVERSE_SIZE};
 pub use port::{find_enttec, open_enttec, OpenError};
-pub use sender::{Sender, Status};
+pub use sender::{Config, Sender, Status};

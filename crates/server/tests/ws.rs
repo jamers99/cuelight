@@ -1,0 +1,321 @@
+//! Runs the real server on a free port with the simulator and talks to it
+//! over the WebSocket like the screens do.
+
+use std::path::PathBuf;
+use std::time::Duration;
+
+use futures_util::{SinkExt, StreamExt};
+use serde_json::{json, Value};
+use server::output::OutputKind;
+use server::Config;
+use tokio_tungstenite::tungstenite::client::IntoClientRequest;
+use tokio_tungstenite::tungstenite::Message;
+
+type Ws =
+    tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
+
+fn temp_dir(name: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("lights-server-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+fn config(data: &std::path::Path) -> Config {
+    let ui = data.join("ui");
+    std::fs::create_dir_all(&ui).unwrap();
+    std::fs::write(
+        ui.join("index.html"),
+        "<!doctype html><title>test page</title>",
+    )
+    .unwrap();
+    Config {
+        port: 0,
+        data_dir: data.to_path_buf(),
+        show: None,
+        ui_dir: Some(ui),
+        output: OutputKind::Sim,
+        enttec_port: None,
+        dev: false,
+    }
+}
+
+async fn connect(url: &str) -> Ws {
+    let (ws, _) = tokio_tungstenite::connect_async(url).await.unwrap();
+    ws
+}
+
+async fn send(ws: &mut Ws, v: Value) {
+    ws.send(Message::Text(v.to_string().into())).await.unwrap();
+}
+
+/// Next message of a kind, skipping others.
+async fn next_of(ws: &mut Ws, kind: &str) -> Value {
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    loop {
+        let msg = tokio::time::timeout_at(deadline, ws.next())
+            .await
+            .unwrap_or_else(|_| panic!("no {kind} message"))
+            .unwrap()
+            .unwrap();
+        if let Message::Text(t) = msg {
+            let v: Value = serde_json::from_str(&t).unwrap();
+            if v["type"] == kind {
+                return v;
+            }
+        }
+    }
+}
+
+/// Wait for a state message that passes `pred`.
+async fn state_where(ws: &mut Ws, pred: impl Fn(&Value) -> bool) -> Value {
+    for _ in 0..50 {
+        let v = next_of(ws, "state").await;
+        if pred(&v) {
+            return v;
+        }
+    }
+    panic!("state never matched");
+}
+
+async fn frame_where(ws: &mut Ws, pred: impl Fn(&Value) -> bool) -> Value {
+    for _ in 0..200 {
+        let v = next_of(ws, "frame").await;
+        if pred(&v) {
+            return v;
+        }
+    }
+    panic!("frame never matched");
+}
+
+fn near(v: &Value, x: f64) -> bool {
+    v.as_f64().is_some_and(|f| (f - x).abs() < 1e-4)
+}
+
+fn light<'a>(frame: &'a Value, id: &str) -> &'a Value {
+    frame["frame"]["lights"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|l| l["id"] == id)
+        .unwrap()
+}
+
+#[tokio::test]
+async fn record_go_and_see_it_on_the_stage() {
+    let data = temp_dir("go");
+    let running = server::start(config(&data)).await.unwrap();
+    let url = format!("ws://{}/ws", running.addr);
+    let mut ws = connect(&url).await;
+
+    let first = next_of(&mut ws, "state").await;
+    assert_eq!(
+        first["state"]["show"]["lights"].as_array().unwrap().len(),
+        6
+    );
+    assert_eq!(first["meta"]["output"], "sim");
+    assert_eq!(first["meta"]["show_file"], "My show");
+
+    // Build cue 1: left-left Q12 red.
+    send(
+        &mut ws,
+        json!({"type":"set_live","lights":["q12-ll"],"intensity":1.0,"color":{"r":255,"g":0,"b":0}}),
+    )
+    .await;
+    send(&mut ws, json!({"type":"record_cue","name":"Red"})).await;
+    // Cue 2: fresnels.
+    send(
+        &mut ws,
+        json!({"type":"set_live","lights":["q12-ll"],"intensity":0.0}),
+    )
+    .await;
+    send(
+        &mut ws,
+        json!({"type":"set_live","lights":["fresnel-l","fresnel-r"],"intensity":1.0}),
+    )
+    .await;
+    send(&mut ws, json!({"type":"record_cue"})).await;
+    send(&mut ws, json!({"type":"set_cue_fade","index":1,"fade":0.2})).await;
+    let st = state_where(&mut ws, |v| {
+        v["state"]["show"]["cues"].as_array().unwrap().len() == 2
+            && near(&v["state"]["show"]["cues"][1]["fade"], 0.2)
+    })
+    .await;
+    assert_eq!(st["state"]["current"], 1);
+
+    send(&mut ws, json!({"type":"goto_cue","index":0})).await;
+    let f = frame_where(&mut ws, |f| light(f, "q12-ll")["intensity"] == 1.0).await;
+    assert_eq!(light(&f, "q12-ll")["r"], 255);
+    assert_eq!(light(&f, "fresnel-l")["intensity"], 0.0);
+    // DMX: Q12 at 11 is red at full with its dimmer up.
+    assert_eq!(f["dmx"][10], 255);
+    assert_eq!(f["dmx"][17], 255);
+
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    send(&mut ws, json!({"type":"go"})).await;
+    let f = frame_where(&mut ws, |f| light(f, "fresnel-l")["intensity"] == 1.0).await;
+    assert_eq!(light(&f, "q12-ll")["intensity"], 0.0);
+    assert_eq!(f["dmx"][0], 255);
+
+    // Blackout masks the output; master scales it.
+    send(&mut ws, json!({"type":"set_blackout","on":true})).await;
+    frame_where(&mut ws, |f| light(f, "fresnel-l")["intensity"] == 0.0).await;
+    send(&mut ws, json!({"type":"set_blackout","on":false})).await;
+    send(&mut ws, json!({"type":"set_master","value":0.5})).await;
+    let f = frame_where(&mut ws, |f| f["dmx"][0] == 128).await;
+    assert_eq!(f["frame"]["levels"]["fresnel-l"]["intensity"], 1.0);
+
+    running.shutdown().await;
+    // A clean exit saves and removes the crash marker.
+    assert!(data.join("shows/My show.json").exists());
+    assert!(!data.join("resume.json").exists());
+    let _ = std::fs::remove_dir_all(data);
+}
+
+#[tokio::test]
+async fn bad_commands_get_a_plain_error() {
+    let data = temp_dir("errors");
+    let running = server::start(config(&data)).await.unwrap();
+    let mut ws = connect(&format!("ws://{}/ws", running.addr)).await;
+    next_of(&mut ws, "state").await;
+    send(&mut ws, json!({"type":"goto_cue","index":5})).await;
+    let e = next_of(&mut ws, "error").await;
+    assert_eq!(e["message"], "there's no cue 6");
+    send(&mut ws, json!({"type":"launch_rockets"})).await;
+    let e = next_of(&mut ws, "error").await;
+    assert!(e["message"].as_str().unwrap().starts_with("bad message"));
+    running.shutdown().await;
+    let _ = std::fs::remove_dir_all(data);
+}
+
+#[tokio::test]
+async fn other_websites_cant_connect() {
+    let data = temp_dir("origin");
+    let running = server::start(config(&data)).await.unwrap();
+    let url = format!("ws://{}/ws", running.addr);
+
+    let mut req = url.clone().into_client_request().unwrap();
+    req.headers_mut()
+        .insert("Origin", "https://evil.example".parse().unwrap());
+    assert!(tokio_tungstenite::connect_async(req).await.is_err());
+
+    let mut req = url.into_client_request().unwrap();
+    let own = format!("http://127.0.0.1:{}", running.addr.port());
+    req.headers_mut().insert("Origin", own.parse().unwrap());
+    assert!(tokio_tungstenite::connect_async(req).await.is_ok());
+
+    running.shutdown().await;
+    let _ = std::fs::remove_dir_all(data);
+}
+
+#[tokio::test]
+async fn serves_the_screens() {
+    let data = temp_dir("pages");
+    let running = server::start(config(&data)).await.unwrap();
+    let mut stream = tokio::net::TcpStream::connect(running.addr).await.unwrap();
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    stream
+        .write_all(b"GET /some/page HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n")
+        .await
+        .unwrap();
+    let mut body = String::new();
+    stream.read_to_string(&mut body).await.unwrap();
+    assert!(body.contains("test page"), "{body}");
+    running.shutdown().await;
+    let _ = std::fs::remove_dir_all(data);
+}
+
+#[tokio::test]
+async fn picks_up_at_the_same_cue_after_a_crash() {
+    let data = temp_dir("crash");
+    // First run: two cues, sitting on cue 2, master at 0.7.
+    let running = server::start(config(&data)).await.unwrap();
+    let mut ws = connect(&format!("ws://{}/ws", running.addr)).await;
+    next_of(&mut ws, "state").await;
+    send(
+        &mut ws,
+        json!({"type":"set_live","lights":["q12-rr"],"intensity":1.0}),
+    )
+    .await;
+    send(&mut ws, json!({"type":"record_cue","name":"One"})).await;
+    send(
+        &mut ws,
+        json!({"type":"set_live","lights":["fresnel-r"],"intensity":0.6}),
+    )
+    .await;
+    send(&mut ws, json!({"type":"record_cue","name":"Two"})).await;
+    send(&mut ws, json!({"type":"set_master","value":0.7})).await;
+    send(&mut ws, json!({"type":"save"})).await;
+    state_where(&mut ws, |v| {
+        v["meta"]["unsaved"] == false && near(&v["state"]["master"], 0.7)
+    })
+    .await;
+    drop(ws);
+    // Simulate a crash: keep the resume file the clean exit would delete.
+    let resume = std::fs::read(data.join("resume.json")).unwrap();
+    running.shutdown().await;
+    std::fs::write(data.join("resume.json"), resume).unwrap();
+
+    let running = server::start(config(&data)).await.unwrap();
+    let mut ws = connect(&format!("ws://{}/ws", running.addr)).await;
+    let st = next_of(&mut ws, "state").await;
+    assert_eq!(st["state"]["current"], 1);
+    assert!((st["state"]["master"].as_f64().unwrap() - 0.7).abs() < 1e-6);
+    let note = st["meta"]["resumed"].as_str().unwrap();
+    assert!(note.contains("cue 2 (Two)"), "{note}");
+    // Lights are on straight away, with no fade up from dark.
+    let f = next_of(&mut ws, "frame").await;
+    assert!(near(&f["frame"]["levels"]["fresnel-r"]["intensity"], 0.6));
+    // On stage that's 0.6 x the 0.7 master, to the nearest DMX step.
+    assert!(near(&light(&f, "fresnel-r")["intensity"], 107.0 / 255.0));
+
+    send(&mut ws, json!({"type":"dismiss_resumed"})).await;
+    state_where(&mut ws, |v| v["meta"]["resumed"].is_null()).await;
+    running.shutdown().await;
+    let _ = std::fs::remove_dir_all(data);
+}
+
+#[tokio::test]
+async fn save_as_open_and_new() {
+    let data = temp_dir("files");
+    let running = server::start(config(&data)).await.unwrap();
+    let mut ws = connect(&format!("ws://{}/ws", running.addr)).await;
+    next_of(&mut ws, "state").await;
+    send(
+        &mut ws,
+        json!({"type":"set_live","lights":["q12-ll"],"intensity":1.0}),
+    )
+    .await;
+    send(&mut ws, json!({"type":"record_cue","name":"Only"})).await;
+    send(&mut ws, json!({"type":"save_as","name":"Nehemiah"})).await;
+    state_where(&mut ws, |v| v["meta"]["show_file"] == "Nehemiah").await;
+    send(&mut ws, json!({"type":"new_show","name":"Christmas"})).await;
+    let st = state_where(&mut ws, |v| v["meta"]["show_file"] == "Christmas").await;
+    assert_eq!(st["state"]["show"]["cues"].as_array().unwrap().len(), 0);
+    assert_eq!(st["state"]["show"]["lights"].as_array().unwrap().len(), 6);
+    let shows = st["meta"]["shows"].as_array().unwrap();
+    assert!(shows.contains(&json!("Nehemiah")) && shows.contains(&json!("Christmas")));
+    send(&mut ws, json!({"type":"open","name":"Nehemiah"})).await;
+    let st = state_where(&mut ws, |v| v["meta"]["show_file"] == "Nehemiah").await;
+    assert_eq!(st["state"]["show"]["cues"][0]["name"], "Only");
+    send(&mut ws, json!({"type":"save_as","name":"../escape"})).await;
+    let e = next_of(&mut ws, "error").await;
+    assert!(e["message"].as_str().unwrap().contains("can't contain"));
+    running.shutdown().await;
+    let _ = std::fs::remove_dir_all(data);
+}
+
+#[tokio::test]
+async fn autosaves_after_a_change() {
+    let data = temp_dir("autosave");
+    let running = server::start(config(&data)).await.unwrap();
+    let mut ws = connect(&format!("ws://{}/ws", running.addr)).await;
+    next_of(&mut ws, "state").await;
+    send(&mut ws, json!({"type":"set_show_name","name":"Autosaved"})).await;
+    state_where(&mut ws, |v| v["meta"]["unsaved"] == true).await;
+    state_where(&mut ws, |v| v["meta"]["unsaved"] == false).await;
+    let saved = std::fs::read_to_string(data.join("shows/My show.json")).unwrap();
+    assert!(saved.contains("Autosaved"));
+    running.shutdown().await;
+    let _ = std::fs::remove_dir_all(data);
+}

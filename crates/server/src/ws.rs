@@ -1,0 +1,245 @@
+//! The WebSocket the screens talk over.
+//!
+//! The server sends `state` (the show, cue list position, master, top bar
+//! info) when it changes and `frame` (what every light is doing) about 30
+//! times a second. The screens send commands as `{"type": "go"}` and so on.
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
+use axum::http::{HeaderMap, StatusCode};
+use axum::response::{IntoResponse, Response};
+use engine::showfile;
+use engine::{Command, Show};
+use serde::Deserialize;
+
+use crate::output::{Output, OutputKind};
+use crate::showmode::Inhibitor;
+use crate::{origin_ok, App, AppState};
+
+/// Frames to the screens at most this often.
+const FRAME_EVERY: Duration = Duration::from_millis(33);
+
+pub(crate) async fn handler(
+    ws: WebSocketUpgrade,
+    headers: HeaderMap,
+    axum::extract::State(app): AppState,
+) -> Response {
+    if !origin_ok(&app, &headers) {
+        return (
+            StatusCode::FORBIDDEN,
+            "This page isn't allowed to control the lights.",
+        )
+            .into_response();
+    }
+    ws.on_upgrade(move |socket| session(socket, app))
+}
+
+/// Commands handled by the server rather than the engine.
+#[derive(Debug, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+enum ServerCommand {
+    Save,
+    SaveAs {
+        name: String,
+    },
+    Open {
+        name: String,
+    },
+    NewShow {
+        name: String,
+    },
+    SetOutput {
+        output: OutputKind,
+    },
+    SetShowMode {
+        on: bool,
+    },
+    /// Dismiss the "picked up after a restart" note.
+    DismissResumed,
+    /// After a restart, go back to the top (dark) instead.
+    StartFromTop,
+}
+
+const SERVER_COMMANDS: &[&str] = &[
+    "save",
+    "save_as",
+    "open",
+    "new_show",
+    "set_output",
+    "set_show_mode",
+    "dismiss_resumed",
+    "start_from_top",
+];
+
+fn state_json(app: &App) -> String {
+    let inner = app.lock();
+    serde_json::json!({
+        "type": "state",
+        "state": inner.session.state(),
+        "meta": app.meta(&inner),
+    })
+    .to_string()
+}
+
+fn error_json(message: &str) -> String {
+    serde_json::json!({ "type": "error", "message": message }).to_string()
+}
+
+async fn session(mut socket: WebSocket, app: Arc<App>) {
+    let mut revision = app.revision.subscribe();
+    let mut frames = app.frame.subscribe();
+    if socket
+        .send(Message::Text(state_json(&app).into()))
+        .await
+        .is_err()
+    {
+        return;
+    }
+    let mut frame_tick = tokio::time::interval(FRAME_EVERY);
+    frame_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+    loop {
+        tokio::select! {
+            msg = socket.recv() => {
+                let Some(Ok(msg)) = msg else { return };
+                let text = match msg {
+                    Message::Text(t) => t.to_string(),
+                    Message::Close(_) => return,
+                    _ => continue,
+                };
+                if let Err(e) = handle(&app, &text) {
+                    if socket.send(Message::Text(error_json(&e).into())).await.is_err() {
+                        return;
+                    }
+                }
+            }
+            changed = revision.changed() => {
+                if changed.is_err() { return; }
+                revision.borrow_and_update();
+                if socket.send(Message::Text(state_json(&app).into())).await.is_err() {
+                    return;
+                }
+            }
+            _ = frame_tick.tick() => {
+                if frames.has_changed().unwrap_or(false) {
+                    let json = frames.borrow_and_update().clone();
+                    if socket.send(Message::Text(json.to_string().into())).await.is_err() {
+                        return;
+                    }
+                }
+            }
+        }
+    }
+}
+
+pub(crate) fn handle(app: &App, text: &str) -> Result<(), String> {
+    let value: serde_json::Value =
+        serde_json::from_str(text).map_err(|e| format!("bad message: {e}"))?;
+    let kind = value.get("type").and_then(|t| t.as_str()).unwrap_or("");
+    if SERVER_COMMANDS.contains(&kind) {
+        let cmd: ServerCommand =
+            serde_json::from_value(value).map_err(|e| format!("bad message: {e}"))?;
+        let result = server_command(app, cmd);
+        {
+            let mut inner = app.lock();
+            app.write_resume(&mut inner);
+        }
+        app.bump();
+        result
+    } else {
+        let cmd: Command =
+            serde_json::from_value(value).map_err(|e| format!("bad message: {e}"))?;
+        app.apply(cmd)
+    }
+}
+
+fn server_command(app: &App, cmd: ServerCommand) -> Result<(), String> {
+    let mut inner = app.lock();
+    match cmd {
+        ServerCommand::Save => app.save(&mut inner, true),
+        ServerCommand::SaveAs { name } => {
+            let path = app.show_path_for(&name)?;
+            if path.exists() && path != inner.show_path {
+                return Err(format!("there's already a show called \"{}\"", name.trim()));
+            }
+            inner.show_path = path;
+            inner.session.show.name = name.trim().to_string();
+            inner.saved_once = false;
+            inner.resume_written = None;
+            app.save(&mut inner, true)
+        }
+        ServerCommand::Open { name } => {
+            let path = app.show_path_for(&name)?;
+            let show =
+                showfile::load(&path).map_err(|e| format!("Couldn't open \"{name}\": {e}"))?;
+            if inner.dirty {
+                app.save(&mut inner, false)?;
+            }
+            inner.session.replace_show(show);
+            inner.show_path = path;
+            inner.dirty = false;
+            inner.saved_once = false;
+            inner.resumed = None;
+            inner.resume_written = None;
+            Ok(())
+        }
+        ServerCommand::NewShow { name } => {
+            let path = app.show_path_for(&name)?;
+            if path.exists() {
+                return Err(format!("there's already a show called \"{}\"", name.trim()));
+            }
+            if inner.dirty {
+                app.save(&mut inner, false)?;
+            }
+            // Same lights, empty cue list.
+            let mut show = Show::empty(name.trim());
+            show.lights = inner.session.show.lights.clone();
+            inner.session.replace_show(show);
+            inner.show_path = path;
+            inner.saved_once = false;
+            inner.resumed = None;
+            inner.resume_written = None;
+            app.save(&mut inner, true)
+        }
+        ServerCommand::SetOutput { output } => {
+            if inner.output.kind() != output {
+                // Drop the old one first so the ENTTEC port is free.
+                inner.output = Output::Sim;
+                let port = inner.enttec_port.clone();
+                inner.output = Output::open(output, port);
+            }
+            Ok(())
+        }
+        ServerCommand::SetShowMode { on } => {
+            if on && inner.inhibitor.is_none() {
+                match Inhibitor::start() {
+                    Ok(i) => {
+                        inner.inhibitor = Some(i);
+                        inner.show_mode_problem = None;
+                    }
+                    Err(e) => {
+                        // Show mode still works; the screen just might lock.
+                        inner.inhibitor = Some(Inhibitor::none());
+                        inner.show_mode_problem =
+                            Some(format!("Couldn't stop the screen from locking: {e}"));
+                    }
+                }
+            } else if !on {
+                inner.inhibitor = None;
+                inner.show_mode_problem = None;
+            }
+            Ok(())
+        }
+        ServerCommand::DismissResumed => {
+            inner.resumed = None;
+            Ok(())
+        }
+        ServerCommand::StartFromTop => {
+            inner.resumed = None;
+            let now = app.now();
+            inner.session.reset_to_top(now);
+            Ok(())
+        }
+    }
+}

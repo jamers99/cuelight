@@ -165,6 +165,12 @@ impl Session {
         self.master = master.clamp(0.0, 1.0);
     }
 
+    /// Fade everything out and go back to before cue 1.
+    pub fn reset_to_top(&mut self, now: f64) {
+        let fade = self.show.settings.back_fade;
+        self.fade_to(None, fade, now);
+    }
+
     /// Swap in a different show (open or new), starting dark.
     pub fn replace_show(&mut self, show: Show) {
         self.show = show;

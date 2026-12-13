@@ -1,0 +1,537 @@
+//! The app's server: runs the engine loop about 40 times a second, feeds the
+//! ENTTEC or the simulator, serves the screens and talks to them over a
+//! WebSocket on 127.0.0.1.
+//!
+//! Both the browser (during development) and the Tauri window load the same
+//! pages from here.
+
+pub mod output;
+mod showmode;
+mod ws;
+
+use std::net::SocketAddr;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::{Duration, Instant};
+
+use axum::extract::State as AxState;
+use axum::http::{HeaderMap, StatusCode};
+use axum::response::{Html, IntoResponse, Response};
+use axum::routing::get;
+use axum::Router;
+use engine::showfile::{self, ResumeInfo};
+use engine::{Command, Library, Session, Show};
+use serde::Serialize;
+use tokio::sync::{oneshot, watch};
+use tower_http::services::{ServeDir, ServeFile};
+
+use output::{Output, OutputKind, OutputStatus};
+use showmode::Inhibitor;
+
+/// Engine loop rate.
+pub const ENGINE_HZ: u64 = 40;
+/// Save this long after the last change.
+const AUTOSAVE_AFTER: Duration = Duration::from_millis(1500);
+
+#[derive(Debug, Clone)]
+pub struct Config {
+    /// 0 picks a free port.
+    pub port: u16,
+    /// Show files, settings and the resume file live here.
+    pub data_dir: PathBuf,
+    /// Open this show at startup instead of the last one.
+    pub show: Option<PathBuf>,
+    /// The built screens (`ui/dist`).
+    pub ui_dir: Option<PathBuf>,
+    pub output: OutputKind,
+    pub enttec_port: Option<PathBuf>,
+    /// Also accept the Vite dev server's pages.
+    pub dev: bool,
+}
+
+impl Config {
+    pub fn default_data_dir() -> PathBuf {
+        if let Some(d) = std::env::var_os("XDG_DATA_HOME").filter(|d| !d.is_empty()) {
+            return PathBuf::from(d).join("simple-lights");
+        }
+        if let Some(home) = std::env::var_os("HOME") {
+            return PathBuf::from(home).join(".local/share/simple-lights");
+        }
+        PathBuf::from("simple-lights-data")
+    }
+
+    /// Where the built screens probably are.
+    pub fn default_ui_dir() -> Option<PathBuf> {
+        if let Some(d) = std::env::var_os("SIMPLE_LIGHTS_UI") {
+            return Some(PathBuf::from(d));
+        }
+        if let Ok(exe) = std::env::current_exe() {
+            if let Some(dir) = exe.parent() {
+                let beside = dir.join("ui");
+                if beside.join("index.html").exists() {
+                    return Some(beside);
+                }
+            }
+        }
+        let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../ui/dist");
+        repo.join("index.html").exists().then_some(repo)
+    }
+}
+
+impl Default for Config {
+    fn default() -> Self {
+        Config {
+            port: 7700,
+            data_dir: Config::default_data_dir(),
+            show: None,
+            ui_dir: Config::default_ui_dir(),
+            output: OutputKind::Sim,
+            enttec_port: None,
+            dev: false,
+        }
+    }
+}
+
+/// What the top bar and banners need besides the show itself.
+#[derive(Debug, Clone, Serialize)]
+pub struct Meta {
+    pub show_file: String,
+    pub output: OutputKind,
+    pub output_status: OutputStatus,
+    pub show_mode: bool,
+    pub show_mode_problem: Option<String>,
+    pub unsaved: bool,
+    pub last_save_error: Option<String>,
+    /// Set when the app picked up where it was after a crash.
+    pub resumed: Option<String>,
+    pub shows: Vec<String>,
+}
+
+pub(crate) struct Inner {
+    pub session: Session,
+    pub output: Output,
+    pub enttec_port: Option<PathBuf>,
+    pub show_path: PathBuf,
+    pub dirty: bool,
+    pub last_change: Instant,
+    pub saved_once: bool,
+    pub last_save_error: Option<String>,
+    pub resumed: Option<String>,
+    pub inhibitor: Option<Inhibitor>,
+    pub show_mode_problem: Option<String>,
+    pub resume_written: Option<(Option<u32>, u32)>,
+}
+
+pub(crate) struct App {
+    pub inner: Mutex<Inner>,
+    pub started: Instant,
+    pub data_dir: PathBuf,
+    pub allowed_origins: Vec<String>,
+    /// Bumped whenever the state the screens draw changes.
+    pub revision: watch::Sender<u64>,
+    /// The latest frame, as JSON.
+    pub frame: watch::Sender<Arc<str>>,
+}
+
+impl App {
+    pub fn now(&self) -> f64 {
+        self.started.elapsed().as_secs_f64()
+    }
+
+    pub fn lock(&self) -> MutexGuard<'_, Inner> {
+        // A panic while holding the lock shouldn't stop the show.
+        self.inner.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    pub fn bump(&self) {
+        self.revision.send_modify(|r| *r += 1);
+    }
+
+    fn shows_dir(&self) -> PathBuf {
+        self.data_dir.join("shows")
+    }
+
+    fn resume_path(&self) -> PathBuf {
+        self.data_dir.join("resume.json")
+    }
+
+    fn settings_path(&self) -> PathBuf {
+        self.data_dir.join("settings.json")
+    }
+
+    pub fn list_shows(&self) -> Vec<String> {
+        let mut names: Vec<String> = std::fs::read_dir(self.shows_dir())
+            .into_iter()
+            .flatten()
+            .flatten()
+            .filter_map(|e| {
+                let p = e.path();
+                if p.extension()? != "json" {
+                    return None;
+                }
+                Some(p.file_stem()?.to_string_lossy().into_owned())
+            })
+            .collect();
+        names.sort_by_key(|n| n.to_lowercase());
+        names
+    }
+
+    pub fn show_path_for(&self, name: &str) -> Result<PathBuf, String> {
+        let name = name.trim();
+        if name.is_empty() {
+            return Err("give the show a name".into());
+        }
+        if name.contains(['/', '\\', '\0']) || name.starts_with('.') {
+            return Err("show names can't contain / or start with a dot".into());
+        }
+        Ok(self.shows_dir().join(format!("{name}.json")))
+    }
+
+    pub fn meta(&self, inner: &Inner) -> Meta {
+        Meta {
+            show_file: inner
+                .show_path
+                .file_stem()
+                .map(|s| s.to_string_lossy().into_owned())
+                .unwrap_or_default(),
+            output: inner.output.kind(),
+            output_status: inner.output.status(),
+            show_mode: inner.inhibitor.is_some(),
+            show_mode_problem: inner.show_mode_problem.clone(),
+            unsaved: inner.dirty,
+            last_save_error: inner.last_save_error.clone(),
+            resumed: inner.resumed.clone(),
+            shows: self.list_shows(),
+        }
+    }
+
+    /// Save the show now. `backup` keeps the old file in the backups.
+    pub fn save(&self, inner: &mut Inner, backup: bool) -> Result<(), String> {
+        let backup = backup || !inner.saved_once;
+        match showfile::save(&inner.show_path, &inner.session.show, backup) {
+            Ok(()) => {
+                inner.dirty = false;
+                inner.saved_once = true;
+                inner.last_save_error = None;
+                self.remember_last_show(&inner.show_path);
+                Ok(())
+            }
+            Err(e) => {
+                let msg = format!("Couldn't save the show: {e}");
+                inner.last_save_error = Some(msg.clone());
+                Err(msg)
+            }
+        }
+    }
+
+    fn remember_last_show(&self, path: &Path) {
+        let json = serde_json::json!({ "last_show": path });
+        let _ = showfile::write_atomic(
+            &self.settings_path(),
+            serde_json::to_string_pretty(&json).unwrap().as_bytes(),
+        );
+    }
+
+    fn last_show(&self) -> Option<PathBuf> {
+        let bytes = std::fs::read(self.settings_path()).ok()?;
+        let v: serde_json::Value = serde_json::from_slice(&bytes).ok()?;
+        v.get("last_show")?.as_str().map(PathBuf::from)
+    }
+
+    /// Keep the resume file in step with the live cue and master.
+    fn write_resume(&self, inner: &mut Inner) {
+        let cue = inner.session.current_cue_id();
+        let master = (inner.session.master() * 1000.0).round() as u32;
+        if inner.resume_written == Some((cue, master)) {
+            return;
+        }
+        let info = ResumeInfo {
+            show_path: inner.show_path.clone(),
+            cue,
+            cue_name: inner
+                .session
+                .current()
+                .and_then(|i| inner.session.show.cues.get(i))
+                .map(|c| c.name.clone()),
+            master: inner.session.master(),
+        };
+        if showfile::write_resume(&self.resume_path(), &info).is_ok() {
+            inner.resume_written = Some((cue, master));
+        }
+    }
+
+    pub fn apply(&self, cmd: Command) -> Result<(), String> {
+        let now = self.now();
+        let mut inner = self.lock();
+        let outcome = inner.session.apply(cmd, now)?;
+        if outcome.show_changed {
+            inner.dirty = true;
+            inner.last_change = Instant::now();
+        }
+        self.write_resume(&mut inner);
+        drop(inner);
+        self.bump();
+        Ok(())
+    }
+}
+
+/// Open the show to start with, and work out whether we crashed last time.
+fn startup(config: &Config, app_dirs: &AppDirs) -> (Show, PathBuf, Option<ResumeInfo>) {
+    let resume = showfile::read_resume(&app_dirs.resume);
+    let path = config
+        .show
+        .clone()
+        .or_else(|| resume.as_ref().map(|r| r.show_path.clone()))
+        .or_else(|| app_dirs.last_show.clone())
+        .unwrap_or_else(|| app_dirs.shows.join("My show.json"));
+    let show = match showfile::load(&path) {
+        Ok(show) => show,
+        Err(e) => {
+            if path.exists() {
+                eprintln!(
+                    "Couldn't open {}: {e}. Starting a new show.",
+                    path.display()
+                );
+            }
+            let name = path
+                .file_stem()
+                .map(|s| s.to_string_lossy().into_owned())
+                .unwrap_or_else(|| "My show".into());
+            Show::church_rig(&name)
+        }
+    };
+    let resume = resume.filter(|r| r.show_path == path);
+    (show, path, resume)
+}
+
+struct AppDirs {
+    resume: PathBuf,
+    shows: PathBuf,
+    last_show: Option<PathBuf>,
+}
+
+/// A running server. Dropping it doesn't stop it; call [`Running::shutdown`].
+pub struct Running {
+    pub addr: SocketAddr,
+    stop: Option<oneshot::Sender<()>>,
+    task: tokio::task::JoinHandle<()>,
+}
+
+impl Running {
+    pub fn url(&self) -> String {
+        format!("http://{}/", self.addr)
+    }
+
+    /// Save, clear the crash marker and stop.
+    pub async fn shutdown(mut self) {
+        if let Some(stop) = self.stop.take() {
+            let _ = stop.send(());
+        }
+        let _ = self.task.await;
+    }
+
+    /// Wait until the server stops by itself (it doesn't, normally).
+    pub async fn wait(self) {
+        let _ = self.task.await;
+    }
+}
+
+pub async fn start(config: Config) -> std::io::Result<Running> {
+    std::fs::create_dir_all(config.data_dir.join("shows"))?;
+
+    let listener =
+        tokio::net::TcpListener::bind(SocketAddr::from(([127, 0, 0, 1], config.port))).await?;
+    let addr = listener.local_addr()?;
+
+    let mut allowed_origins = vec![
+        format!("http://127.0.0.1:{}", addr.port()),
+        format!("http://localhost:{}", addr.port()),
+        // The Tauri window, should it ever load bundled pages.
+        "tauri://localhost".to_string(),
+        "http://tauri.localhost".to_string(),
+    ];
+    if config.dev {
+        allowed_origins.push("http://localhost:5173".into());
+        allowed_origins.push("http://127.0.0.1:5173".into());
+    }
+
+    let dirs_probe = App {
+        inner: Mutex::new(Inner {
+            session: Session::new(Show::empty(""), Library::default()),
+            output: Output::Sim,
+            enttec_port: None,
+            show_path: PathBuf::new(),
+            dirty: false,
+            last_change: Instant::now(),
+            saved_once: false,
+            last_save_error: None,
+            resumed: None,
+            inhibitor: None,
+            show_mode_problem: None,
+            resume_written: None,
+        }),
+        started: Instant::now(),
+        data_dir: config.data_dir.clone(),
+        allowed_origins,
+        revision: watch::channel(0).0,
+        frame: watch::channel(Arc::from("{}")).0,
+    };
+    let app_dirs = AppDirs {
+        resume: dirs_probe.resume_path(),
+        shows: dirs_probe.shows_dir(),
+        last_show: dirs_probe.last_show(),
+    };
+    let (show, show_path, resume) = startup(&config, &app_dirs);
+    {
+        let mut inner = dirs_probe.lock();
+        inner.session.replace_show(show);
+        inner.session.lib = Library::builtin();
+        if let Some(r) = &resume {
+            // We crashed. Pick up at the same cue with no fade, so the lights
+            // never drop to dark.
+            inner.session.resume_at(r.cue, r.master);
+            if inner.session.current().is_some() {
+                let name = inner
+                    .session
+                    .current()
+                    .and_then(|i| inner.session.show.cues.get(i))
+                    .map(|c| c.name.clone())
+                    .unwrap_or_default();
+                let n = inner.session.current().unwrap() + 1;
+                inner.resumed = Some(format!(
+                    "The app restarted unexpectedly, so it picked up at cue {n} ({name})."
+                ));
+            }
+        }
+        inner.show_path = show_path;
+        inner.output = Output::open(config.output, config.enttec_port.clone());
+        inner.enttec_port = config.enttec_port.clone();
+    }
+    let app = Arc::new(dirs_probe);
+    {
+        let mut inner = app.lock();
+        app.write_resume(&mut inner);
+    }
+
+    let index = config.ui_dir.as_ref().map(|d| d.join("index.html"));
+    let mut router = Router::new()
+        .route("/ws", get(ws::handler))
+        .route("/health", get(|| async { "ok" }));
+    router = match (&config.ui_dir, index) {
+        (Some(dir), Some(index)) if index.exists() => {
+            router.fallback_service(ServeDir::new(dir).fallback(ServeFile::new(index)))
+        }
+        _ => router.fallback(no_ui),
+    };
+    let router = router.with_state(app.clone());
+
+    let (stop_tx, stop_rx) = oneshot::channel::<()>();
+    let task = tokio::spawn(run(app, listener, router, stop_rx));
+    Ok(Running {
+        addr,
+        stop: Some(stop_tx),
+        task,
+    })
+}
+
+async fn no_ui() -> Response {
+    (
+        StatusCode::OK,
+        Html(
+            "<!doctype html><title>Lights</title><body style=\"font-family:sans-serif;padding:2em\">\
+             <h1>The screens aren't built yet</h1>\
+             <p>Run <code>npm install</code> and <code>npm run build</code> in the <code>ui</code> folder, then restart.</p>",
+        ),
+    )
+        .into_response()
+}
+
+pub(crate) fn origin_ok(app: &App, headers: &HeaderMap) -> bool {
+    match headers.get("origin") {
+        // Not a browser page (tests, curl): a web page always sends Origin.
+        None => true,
+        Some(o) => o
+            .to_str()
+            .map(|o| app.allowed_origins.iter().any(|a| a == o))
+            .unwrap_or(false),
+    }
+}
+
+pub(crate) type AppState = AxState<Arc<App>>;
+
+async fn run(
+    app: Arc<App>,
+    listener: tokio::net::TcpListener,
+    router: Router,
+    stop: oneshot::Receiver<()>,
+) {
+    let engine = tokio::spawn(engine_loop(app.clone()));
+    let autosave = tokio::spawn(autosave_loop(app.clone()));
+    let server = axum::serve(listener, router).with_graceful_shutdown(async {
+        let _ = stop.await;
+    });
+    if let Err(e) = server.await {
+        eprintln!("Server stopped: {e}");
+    }
+    engine.abort();
+    autosave.abort();
+    // Clean exit: save, drop the crash marker, let the screen sleep again.
+    let mut inner = app.lock();
+    if inner.dirty {
+        let _ = app.save(&mut inner, false);
+    }
+    inner.inhibitor = None;
+    showfile::clear_resume(&app.resume_path());
+    // Leave the lights as they are: the ENTTEC holds the last look.
+}
+
+async fn engine_loop(app: Arc<App>) {
+    let mut tick = tokio::time::interval(Duration::from_micros(1_000_000 / ENGINE_HZ));
+    tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+    let mut last_status: Option<OutputStatus> = None;
+    loop {
+        tick.tick().await;
+        let now = app.now();
+        let (json, status) = {
+            let inner = app.lock();
+            let (universe, frame) = inner.session.frame(now);
+            inner.output.send(&universe);
+            let used = inner
+                .session
+                .show
+                .lights
+                .iter()
+                .map(|l| l.address as usize + 8)
+                .max()
+                .unwrap_or(0)
+                .min(512);
+            let msg = serde_json::json!({
+                "type": "frame",
+                "frame": frame,
+                "dmx": &universe[..used],
+            });
+            (msg.to_string(), inner.output.status())
+        };
+        app.frame.send_replace(Arc::from(json));
+        if last_status.as_ref() != Some(&status) {
+            last_status = Some(status);
+            app.bump();
+        }
+    }
+}
+
+async fn autosave_loop(app: Arc<App>) {
+    let mut tick = tokio::time::interval(Duration::from_millis(500));
+    loop {
+        tick.tick().await;
+        let mut inner = app.lock();
+        if inner.dirty && inner.last_change.elapsed() >= AUTOSAVE_AFTER {
+            let was_error = inner.last_save_error.clone();
+            let _ = app.save(&mut inner, false);
+            if inner.last_save_error != was_error || !inner.dirty {
+                drop(inner);
+                app.bump();
+            }
+        }
+    }
+}
