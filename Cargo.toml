@@ -1,0 +1,11 @@
+[workspace]
+resolver = "2"
+members = ["crates/dmx-output", "crates/dmx-test"]
+
+[workspace.package]
+edition = "2021"
+version = "0.1.0"
+publish = false
+
+[workspace.dependencies]
+serialport = { version = "4", default-features = false }

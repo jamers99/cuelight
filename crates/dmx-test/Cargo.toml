@@ -1,0 +1,9 @@
+[package]
+name = "dmx-test"
+description = "Turns one DMX channel up through the ENTTEC and says plainly what went wrong if it can't."
+edition.workspace = true
+version.workspace = true
+publish.workspace = true
+
+[dependencies]
+dmx-output = { path = "../dmx-output" }
