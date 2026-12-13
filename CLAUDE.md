@@ -8,18 +8,29 @@ a Claude Doc; if they disagree, ask.
 
 ## Where things stand
 
-First version steps (from the plan):
+The first version (steps 1 to 7 of the plan) is built and pushed. Not yet tried
+on the real box: the ENTTEC output, whether the Pro holds its last look while
+the app restarts, the EVE F-50Z fixture file (written from the manual, marked
+unverified), and show mode's screen lock on Omarchy (`systemd-inhibit`).
 
-1. Prove the hardware: `dmx-test` turns channel 1 up through the ENTTEC. **Code
-   done; not yet tried on the real box.**
-2. Engine and simulator: the six lights patched at 1, 11, 21, 31, 41, 51
-   (Fresnels are EVE F-50Z 3-channel at 1 and 51; Q12 ILS 9-channel at 11, 21,
-   31, 41), with the 2D stage view glowing from the output.
-3. Scenes: pick lights, set color and brightness, save.
-4. Cue list: scenes in order with fade times, GO on the space bar, Back, now/next shown large.
-5. Live: master fader and blackout.
-6. Save and open the show file, with autosave.
-7. Tauri window.
+Decisions made while building, beyond the plan:
+
+- After a crash the app resumes at the same cue with no fade on its own (a
+  resume file in the data dir is removed on clean exit), and offers "fade out
+  and start from top" in a banner.
+- The output (sim or ENTTEC) is remembered in `settings.json`.
+- Every cue stores the whole look; lights not in a cue's scene are off.
+
+## Testing notes
+
+- `ui` pins TypeScript 6 because svelte-check doesn't support 7 yet.
+- Playwright's browser download is blocked on the cloud machines used so far;
+  CI runs `npm run e2e`. Locally on such a machine, WebKitWebDriver
+  (`apt install webkit2gtk-driver`) with
+  `/usr/lib/x86_64-linux-gnu/webkit2gtk-4.1/MiniBrowser --automation` under
+  Xvfb drives the same engine Tauri uses.
+- The window app builds on Ubuntu with libwebkit2gtk-4.1-dev,
+  libayatana-appindicator3-dev, librsvg2-dev, libxdo-dev and libssl-dev.
 
 ## Rules of the road
 
@@ -36,7 +47,7 @@ First version steps (from the plan):
   crash, debounce GO, keep the screen from locking in show mode.
 - QLC+ (Apache 2.0) is reference only. If you port code or fixture files from
   it, keep the Apache license, credit QLC+, and mark what changed.
-- When the Tauri crate is added, keep it out of the workspace's
-  `default-members` so `cargo test` works without WebKitGTK.
+- Keep `crates/app` out of the workspace's `default-members` so `cargo test`
+  works without WebKitGTK.
 - Run `cargo fmt --all`, `cargo clippy --all-targets` and `cargo test` before
-  committing.
+  committing, and `npm run check && npm test` in `ui` when the screens change.

@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 
-// Each test starts on a fresh show with the church rig and no cues.
+// Each test starts on a fresh show with the church rig, no cues, master at
+// full and blackout off.
 test.beforeEach(async ({ page }, info) => {
   await page.goto('/');
   await expect(page.locator('[data-light]')).toHaveCount(6);
@@ -10,7 +11,11 @@ test.beforeEach(async ({ page }, info) => {
       new Promise<void>((resolve, reject) => {
         const ws = new WebSocket(`ws://${location.host}/ws`);
         ws.onopen = () => {
+          // Master and blackout are live controls, not part of the show, so
+          // reset them too.
           ws.send(JSON.stringify({ type: 'new_show', name }));
+          ws.send(JSON.stringify({ type: 'set_master', value: 1 }));
+          ws.send(JSON.stringify({ type: 'set_blackout', on: false }));
           setTimeout(() => {
             ws.close();
             resolve();

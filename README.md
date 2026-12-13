@@ -6,16 +6,51 @@ built at home without the lights connected.
 
 The full plan is in [docs/PLAN.md](docs/PLAN.md). The name is a placeholder.
 
-## Status
+## What it does (first version)
 
-Step 1 of the first version: prove the hardware.
+- **Stage view**: the six lights from above, glowing in the color and
+  brightness they are really putting out.
+- **Set up lights**: click lights (or a group), pick a color and brightness.
+- **Cues**: record what's on stage as a cue, with a fade time. Rename,
+  reorder, update or delete cues in the list.
+- **GO**: the space bar (or the big button) plays the next cue. Back goes
+  back. Now and next are shown large. GO is debounced, and holding the
+  space bar down only fires once.
+- **Live**: master fader and a blackout button.
+- **Saving**: autosaves a moment after every change and keeps five backups.
+  Undo and redo (Ctrl+Z, Ctrl+Shift+Z).
+- **Show mode**: hides the editing tools and keeps the screen from locking.
+- **If it crashes**: it comes back at the same cue with no fade, so the stage
+  never drops to dark, and says so at the top of the screen.
+- **Simulator or ENTTEC**: switch with the pill at the top right. It
+  remembers which one you picked.
 
-- `crates/dmx-output`: the ENTTEC Pro message, finding and opening the box on
-  Linux with plain-language errors, and a sender thread that resends the
-  universe about 40 times a second and reconnects after an unplug.
-- `crates/dmx-test`: a small command that turns one channel up.
+## Run it
 
-## Try it with the ENTTEC
+You need Rust and Node 22.
+
+```sh
+cd ui && npm install && npm run build && cd ..
+
+# In a browser: open the address it prints (http://127.0.0.1:7700/)
+cargo run -p server
+
+# Or in its own window (needs WebKitGTK; on Arch: sudo pacman -S webkit2gtk-4.1)
+cargo run -p app
+```
+
+Shows are kept in `~/.local/share/simple-lights/shows/`.
+
+Options for `cargo run -p server --`: `--enttec` or `--sim` to pick the output,
+`--enttec-port /dev/ttyUSB0`, `--port`, `--show PATH`, `--data-dir DIR`, `--dev`.
+
+If the window is blank on an NVIDIA laptop, start it with
+`WEBKIT_DISABLE_DMABUF_RENDERER=1`.
+
+To make an installable package (`.deb`, AppImage):
+`cargo install tauri-cli --version "^2" && cd crates/app && cargo tauri build`.
+
+## At church with the ENTTEC
 
 ```sh
 # Once: let your user open serial ports (Arch). Then log out and back in.
@@ -30,13 +65,35 @@ cargo run -p dmx-test -- --channel 11 --level 128 --seconds 10
 `dmx-test` exits with 2 if no box is found, 3 if it's busy, 4 if permissions
 block it, and 5 if the box disappears mid-test.
 
+Then run the app and switch the pill at the top right to ENTTEC.
+
+The EVE F-50Z fixture file (`crates/engine/fixtures/Chauvet-EVE-F-50Z.qxf`)
+was written from the manual and hasn't been checked on the real light yet.
+
 ## Develop
 
 ```sh
-cargo test
+cargo test                       # engine, server (no hardware or WebKit needed)
 cargo clippy --all-targets
 cargo fmt --all
+
+cd ui
+npm run dev                      # screens with hot reload; run `cargo run -p server -- --dev` too
+npm run check && npm test        # types and unit tests
+npm run e2e                      # Playwright, Chromium and WebKit (after npm run build)
 ```
 
-No hardware or system libraries are needed to build or test. `serialport` is
-built without its `libudev` feature, so cloud machines need nothing extra.
+`cargo test` skips the window app (`crates/app`). Build it with
+`cargo build -p app`; that needs the WebKitGTK development libraries.
+
+## Layout
+
+- `crates/dmx-output`: the ENTTEC Pro message, finding the box, and a sender
+  thread that resends about 40 times a second and reconnects after an unplug.
+- `crates/dmx-test`: a small command that turns one channel up.
+- `crates/engine`: fixtures (QLC+ `.qxf` files), the show, scenes, cues, fades,
+  master, blackout, undo. No IO, no clock: time is passed in.
+- `crates/server`: runs the engine at 40 Hz, sends to the output, serves the
+  screens and a WebSocket on 127.0.0.1, autosaves and handles crash resume.
+- `crates/app`: the Tauri window. It runs the server inside the app.
+- `ui`: the Svelte 5 screens.
