@@ -114,6 +114,8 @@ export interface Meta {
   shows: string[];
   agents: AgentsMeta;
   remote: RemoteMeta;
+  /** The controller plugged in, like "APC mini mk2". */
+  controller: string | null;
 }
 
 export interface Activity {

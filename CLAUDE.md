@@ -12,7 +12,9 @@ The first version (steps 1 to 7 of the plan) is built and pushed, and so are
 step 8 (agent control over MCP, for setup), step 9 (fixture setup and the
 phone and tablet remote with a QR code), step 10 (the calmer design pass) and
 step 11 (installable packages that open the firewall port at install time).
-Step 12 (groups for older shows) is next.
+Step 12 (groups for older shows) is on hold: James finds shift-click and
+All colors / All white enough for now. After that came the APC mini mk2 pads
+and faders (from the plan's "later" list), not yet tried with a real one.
 Not yet tried on a real phone or with a real Claude Code client. Not yet tried
 on the real box: the ENTTEC output, whether the Pro holds its last look while
 the app restarts, the EVE F-50Z fixture file (written from the manual, marked
@@ -84,3 +86,16 @@ Packaging (step 11):
   bundled screens; `/usr/bin/simple-lights` is a shell wrapper for it.
 - Not yet tried: a real Windows install, the hint wording on Windows and Mac,
   the phone remote on a real phone.
+
+APC mini mk2:
+
+- `crates/server/src/apc.rs` is the layout (pure, tested): MIDI in to engine
+  commands, and pad lights out. `controller.rs` is the MIDI glue (midir,
+  ALSA on Linux), on its own thread; it looks for the controller every 2 s
+  and drops it when its port disappears.
+- Faders use pickup: they take over only once they reach (or cross) the value
+  they control, and lose it when something else changes that value.
+- Light faders and color pads send `SetLive`, so a GO clears them like any
+  live change. Note numbers and palette colors are from Akai's mk2 notes and
+  unchecked on a real unit. The older APC mini (mk1) uses other notes and
+  is ignored.

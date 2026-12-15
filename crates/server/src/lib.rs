@@ -7,7 +7,9 @@
 
 mod access;
 mod agents;
+pub mod apc;
 pub mod cli;
+mod controller;
 pub mod output;
 mod remote;
 mod showmode;
@@ -15,6 +17,7 @@ mod ws;
 
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
@@ -62,6 +65,8 @@ pub struct Config {
     /// Addresses to offer phones and tablets on when the remote is on.
     /// `None` uses this computer's local network addresses.
     pub lan_addrs: Option<Vec<std::net::IpAddr>>,
+    /// Look for an APC mini mk2 and use its pads and faders.
+    pub controller: bool,
 }
 
 impl Config {
@@ -104,6 +109,7 @@ impl Default for Config {
             enttec_port: None,
             dev: false,
             lan_addrs: None,
+            controller: true,
         }
     }
 }
@@ -123,6 +129,8 @@ pub struct Meta {
     pub shows: Vec<String>,
     pub agents: access::AgentsMeta,
     pub remote: access::RemoteMeta,
+    /// The controller plugged in, like "APC mini mk2".
+    pub controller: Option<String>,
 }
 
 pub(crate) struct Inner {
@@ -158,6 +166,10 @@ pub(crate) struct App {
     pub port: u16,
     pub ui_dir: Option<PathBuf>,
     pub lan_addrs: Option<Vec<std::net::IpAddr>>,
+    /// The controller plugged in, if any.
+    pub controller: Mutex<Option<String>>,
+    /// Set when the server stops, so background threads finish.
+    pub closed: AtomicBool,
 }
 
 impl App {
@@ -238,6 +250,11 @@ impl App {
             last_save_error: inner.last_save_error.clone(),
             resumed: inner.resumed.clone(),
             shows: self.list_shows(),
+            controller: self
+                .controller
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .clone(),
         }
     }
 
@@ -441,6 +458,8 @@ pub async fn start(config: Config) -> std::io::Result<Running> {
         port: addr.port(),
         ui_dir: config.ui_dir.clone(),
         lan_addrs: config.lan_addrs.clone(),
+        controller: Mutex::new(None),
+        closed: AtomicBool::new(false),
     };
     {
         let saved = dirs_probe.read_settings();
@@ -486,6 +505,9 @@ pub async fn start(config: Config) -> std::io::Result<Running> {
         inner.enttec_port = config.enttec_port.clone();
     }
     let app = Arc::new(dirs_probe);
+    if config.controller {
+        controller::spawn(&app);
+    }
     {
         let mut inner = app.lock();
         app.write_resume(&mut inner);
@@ -621,6 +643,7 @@ async fn run(
     }
     engine.abort();
     autosave.abort();
+    app.closed.store(true, Ordering::Relaxed);
     remote::close_listeners(&app);
     // Clean exit: save, drop the crash marker, let the screen sleep again.
     let mut inner = app.lock();

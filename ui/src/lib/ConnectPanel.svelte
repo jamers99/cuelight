@@ -173,6 +173,31 @@
         {/if}
       </section>
     {/if}
+
+    {#if conn.meta}
+      <section class="controller">
+        <div class="title">Controller</div>
+        {#if conn.meta.controller}
+          <p class="small"><span class="dot"></span>{conn.meta.controller} connected</p>
+        {:else}
+          <p class="muted small">Plug in an APC mini mk2 to run the show from its pads and faders.</p>
+        {/if}
+        <details>
+          <summary class="small">What the pads and faders do</summary>
+          <ul class="small">
+            <li><strong>Top 6 rows:</strong> cues 1 to 48. Green is the live cue, bright white is next.</li>
+            <li><strong>Row 7:</strong> colors for the lights picked with the buttons under the faders.</li>
+            <li><strong>Bottom row:</strong> Back, Back, Clear live, blank, Blackout, GO, GO, GO.</li>
+            <li><strong>Faders 1 to 8:</strong> lights 1 to 8. <strong>Fader 9:</strong> master.</li>
+            <li><strong>Right buttons 1 and 2:</strong> the previous and next 48 cues.</li>
+          </ul>
+          <p class="muted small">
+            A fader only takes over once it reaches the level it controls, so touching one never makes a light
+            jump. Shift and any button under the faders clears the picked lights.
+          </p>
+        </details>
+      </section>
+    {/if}
   </aside>
 </div>
 
@@ -306,6 +331,25 @@
   }
   h2 {
     margin: 4px 0 0;
+  }
+  .controller ul {
+    margin: 0.5rem 0;
+    padding-left: 1.1rem;
+  }
+  .controller li + li {
+    margin-top: 0.3rem;
+  }
+  .controller summary {
+    cursor: pointer;
+  }
+  .dot {
+    display: inline-block;
+    width: 0.5rem;
+    height: 0.5rem;
+    border-radius: 50%;
+    background: var(--go);
+    margin-right: 0.45rem;
+    vertical-align: middle;
   }
   .activity {
     list-style: none;

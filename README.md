@@ -46,6 +46,22 @@ agent and remote settings. Turn it off, or press **Forget them**, to send everyo
 By default the app listens on this computer's Wi-Fi and wired addresses. Use
 `--lan IP` (more than once if needed) to pick the address yourself.
 
+## APC mini mk2
+
+Plug an Akai APC mini mk2 into the laptop and the app finds it within a couple
+of seconds (Connect shows it). Unplug it any time.
+
+- **Top 6 rows of pads:** cues 1 to 48. Green is the live cue, bright white is
+  next. Right-hand buttons 1 and 2 show the previous and next 48 cues.
+- **Row 7:** colors for the lights picked with the buttons under the faders.
+  Shift and any of those buttons clears the pick.
+- **Bottom row:** Back, Back, Clear live, blank, Blackout, GO, GO, GO.
+- **Faders 1 to 8:** lights 1 to 8, as live changes. **Fader 9:** master.
+
+A fader only takes over once it reaches the level it controls, so touching one
+never makes a light jump. Use `--no-controller` to leave it alone. On Linux
+the app needs ALSA (`alsa-lib` on Arch), which the packages pull in.
+
 ## AI agents
 
 Agents are for setup, like "make a show for a Christmas event with these
@@ -80,7 +96,7 @@ Shows are kept in `~/.local/share/simple-lights/shows/`.
 
 Options for `cargo run -p server --`: `--enttec` or `--sim` to pick the output,
 `--enttec-port /dev/ttyUSB0`, `--port`, `--show PATH`, `--data-dir DIR`,
-`--lan IP`, `--ui DIR`, `--dev`.
+`--lan IP`, `--ui DIR`, `--dev`, `--no-controller`.
 
 If the window is blank on an NVIDIA laptop, start it with
 `WEBKIT_DISABLE_DMABUF_RENDERER=1`.

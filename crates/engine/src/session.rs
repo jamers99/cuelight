@@ -209,6 +209,16 @@ impl Session {
         self.playback.fade_status(now).is_some()
     }
 
+    /// The cue a GO would fade to.
+    pub fn next(&self) -> Option<usize> {
+        self.playback.next(&self.show)
+    }
+
+    /// Any lights changed live, on top of the cue.
+    pub fn has_live(&self) -> bool {
+        !self.live.is_empty()
+    }
+
     pub fn master(&self) -> f32 {
         self.master
     }

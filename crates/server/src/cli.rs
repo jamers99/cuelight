@@ -21,6 +21,7 @@ Usage: simple-lights [options]
   --show PATH         Open this show file
   --data-dir DIR      Where shows and settings live (default ~/.local/share/simple-lights)
   --ui DIR            Built screens to serve (default: ui/dist)
+  --no-controller     Don't look for an APC mini mk2
   --dev               Also accept the Vite dev server (npm run dev) on port 5173
   --lan IP            Address phones and tablets use (repeat for more;
                       default: this computer's Wi-Fi and wired addresses)
@@ -55,6 +56,7 @@ pub fn parse(args: &[String]) -> Result<Config, String> {
             "--data-dir" => config.data_dir = PathBuf::from(value(&mut i, "--data-dir")?),
             "--ui" => config.ui_dir = Some(PathBuf::from(value(&mut i, "--ui")?)),
             "--dev" => config.dev = true,
+            "--no-controller" => config.controller = false,
             "--lan" => {
                 let v = value(&mut i, "--lan")?;
                 let ip = v

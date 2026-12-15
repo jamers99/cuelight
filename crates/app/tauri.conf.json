@@ -33,14 +33,20 @@
           "/usr/bin/simple-lights": "../../packaging/linux/simple-lights",
           "/etc/ufw/applications.d/lights": "../../packaging/linux/ufw-lights",
           "/usr/lib/firewalld/services/lights.xml": "../../packaging/linux/firewalld-lights.xml"
-        }
+        },
+        "depends": [
+          "libasound2t64 | libasound2"
+        ]
       },
       "rpm": {
         "files": {
           "/usr/bin/simple-lights": "../../packaging/linux/simple-lights",
           "/etc/ufw/applications.d/lights": "../../packaging/linux/ufw-lights",
           "/usr/lib/firewalld/services/lights.xml": "../../packaging/linux/firewalld-lights.xml"
-        }
+        },
+        "depends": [
+          "alsa-lib"
+        ]
       }
     },
     "windows": {
