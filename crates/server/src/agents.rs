@@ -33,8 +33,9 @@ record_cue). Start with get_show to see the rig and the cues.
 How it works: a cue stores the whole look, every light's brightness and color. \
 set_lights changes lights on stage right now, on top of the current cue; record_cue then \
 saves the stage as a new cue after the current one and makes it current. Lights you don't \
-set keep what the current cue had, so pass clear_others to start from dark. Brightness is \
-0 to 100. Colors are #rrggbb or a name like red, amber, warm white or lavender. Cue \
+set keep what the current cue had, so pass clear_others to start from dark. Besides the \
+groups in get_show, the groups \"Color lights\" and \"White lights\" always pick the lights \
+that can or can't change color. Brightness is 0 to 100. Colors are #rrggbb or a name like red, amber, warm white or lavender. Cue \
 numbers start at 1.
 
 Changes are saved by themselves a moment later, and the person can undo them in the app. \
@@ -269,7 +270,7 @@ fn tools() -> Vec<Value> {
             obj(
                 json!({
                     "lights": { "type": "array", "items": { "type": "string" }, "description": "Light ids." },
-                    "groups": { "type": "array", "items": { "type": "string" } },
+                    "groups": { "type": "array", "items": { "type": "string" }, "description": "Group names from get_show. \"Color lights\" and \"White lights\" also work: the lights that can or can't change color." },
                     "all": { "type": "boolean" },
                     "intensity": { "type": "number", "minimum": 0, "maximum": 100, "description": "Brightness, 0 to 100." },
                     "color": { "type": "string", "description": "#rrggbb or a name: red, orange, amber, yellow, green, cyan, blue, deep blue, purple, lavender, magenta, pink, white, warm white, cool white." },
@@ -448,6 +449,40 @@ fn hex(c: Rgb) -> String {
 
 fn pct(v: f32) -> f32 {
     (v * 1000.0).round() / 10.0
+}
+
+/// Built-in group names, matching the app's quick-pick buttons.
+const COLOR_LIGHTS: &str = "Color lights";
+const WHITE_LIGHTS: &str = "White lights";
+
+/// The groups an agent can pick by, for error messages.
+fn group_list(show: &engine::Show) -> String {
+    let mut names: Vec<String> = show.lights.iter().filter_map(|l| l.group.clone()).collect();
+    names.sort();
+    names.dedup();
+    names.push(COLOR_LIGHTS.into());
+    names.push(WHITE_LIGHTS.into());
+    names
+        .iter()
+        .map(|n| format!("\"{n}\""))
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+/// A note for a cue with every light off, which is easy to record by mistake.
+fn dark_note(app: &App, index: usize) -> &'static str {
+    let inner = app.lock();
+    let show = &inner.session.show;
+    let dark = show
+        .cues
+        .get(index)
+        .and_then(|c| show.scene(c.scene))
+        .is_none_or(|sc| sc.levels.values().all(|l| l.intensity <= 0.0));
+    if dark {
+        ". Every light is off in this cue; if that's not meant, set_lights then update_cue"
+    } else {
+        ""
+    }
 }
 
 /// Read a color: `#rrggbb`, `#rgb` or a common lighting name.
@@ -641,12 +676,20 @@ fn run_tool(app: &Arc<App>, name: &str, args: &Value) -> Result<String, String> 
             if let Some(fade) = fade {
                 app.apply(Command::SetCueFade { index, fade })?;
             }
-            Ok(format!("Recorded cue {} \"{cue_name}\"", index + 1))
+            Ok(format!(
+                "Recorded cue {} \"{cue_name}\"{}",
+                index + 1,
+                dark_note(app, index)
+            ))
         }
         "update_cue" => {
             let index = cue_index(app, args, "number")?;
             app.apply(Command::UpdateCue { index })?;
-            Ok(format!("Updated cue {} with what's on stage", index + 1))
+            Ok(format!(
+                "Updated cue {} with what's on stage{}",
+                index + 1,
+                dark_note(app, index)
+            ))
         }
         "edit_cue" => {
             let index = cue_index(app, args, "number")?;
@@ -796,6 +839,11 @@ fn get_show(app: &App) -> String {
     let mut groups: Vec<String> = show.lights.iter().filter_map(|l| l.group.clone()).collect();
     groups.sort();
     groups.dedup();
+    for g in [COLOR_LIGHTS, WHITE_LIGHTS] {
+        if !groups.iter().any(|have| have.eq_ignore_ascii_case(g)) {
+            groups.push(g.to_string());
+        }
+    }
     let has_color = |id: &str| state.info.get(id).is_some_and(|i| i.has_color);
     let cues: Vec<Value> = show
         .cues
@@ -907,14 +955,38 @@ fn set_lights(app: &App, args: &Value) -> Result<String, String> {
     let (picked, everyone) = {
         let inner = app.lock();
         let show = &inner.session.show;
+        let state = inner.session.state();
+        let has_color = |id: &str| state.info.get(id).is_some_and(|i| i.has_color);
+        let mut in_groups: Vec<String> = Vec::new();
         for g in &groups {
-            if !show
+            let real: Vec<&str> = show
                 .lights
                 .iter()
-                .any(|l| l.group.as_deref() == Some(g.as_str()))
-            {
-                return Err(format!("there's no group \"{g}\""));
-            }
+                .filter(|l| l.group.as_deref() == Some(g.as_str()))
+                .map(|l| l.id.as_str())
+                .collect();
+            // A group someone made wins over the built-in names.
+            let members: Vec<&str> = if !real.is_empty() {
+                real
+            } else if g.trim().eq_ignore_ascii_case(COLOR_LIGHTS) {
+                show.lights
+                    .iter()
+                    .filter(|l| has_color(&l.id))
+                    .map(|l| l.id.as_str())
+                    .collect()
+            } else if g.trim().eq_ignore_ascii_case(WHITE_LIGHTS) {
+                show.lights
+                    .iter()
+                    .filter(|l| !has_color(&l.id))
+                    .map(|l| l.id.as_str())
+                    .collect()
+            } else {
+                return Err(format!(
+                    "there's no group \"{g}\"; groups are {}",
+                    group_list(show)
+                ));
+            };
+            in_groups.extend(members.into_iter().map(str::to_string));
         }
         for id in &ids {
             if show.light(id).is_none() {
@@ -924,16 +996,18 @@ fn set_lights(app: &App, args: &Value) -> Result<String, String> {
         let picked: Vec<String> = show
             .lights
             .iter()
-            .filter(|l| {
-                all || ids.contains(&l.id) || l.group.as_ref().is_some_and(|g| groups.contains(g))
-            })
+            .filter(|l| all || ids.contains(&l.id) || in_groups.contains(&l.id))
             .map(|l| l.id.clone())
             .collect();
         let everyone: Vec<String> = show.lights.iter().map(|l| l.id.clone()).collect();
         (picked, everyone)
     };
     if picked.is_empty() {
-        return Err("pick lights with lights, groups or all".into());
+        return Err(if groups.is_empty() {
+            "pick lights with lights, groups or all".into()
+        } else {
+            format!("no lights are in {}", groups.join(", "))
+        });
     }
     if clear_others {
         let others: Vec<String> = everyone
@@ -958,7 +1032,13 @@ fn set_lights(app: &App, args: &Value) -> Result<String, String> {
         what.push(format!("{i}%"));
     }
     if let Some(c) = color {
-        what.push(hex(c));
+        // Say the color the way the agent did, so the app's activity list reads "amber".
+        let given = s(args, "color").unwrap_or_default().trim();
+        what.push(if given.starts_with('#') {
+            hex(c)
+        } else {
+            given.to_lowercase()
+        });
     }
     Ok(format!(
         "Set {} light{} to {}{}",

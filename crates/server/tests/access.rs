@@ -372,6 +372,57 @@ async fn agents_set_up_a_show_over_mcp() {
     send(&mut ws, json!({"type": "set_show_mode", "on": false})).await;
     state_where(&mut ws, |v| v["meta"]["show_mode"] == false).await;
 
+    // The app's "Color lights" and "White lights" buttons work as groups too.
+    let (show, _) = mcp.tool("get_show", json!({})).await;
+    let show: Value = serde_json::from_str(&show).unwrap();
+    let groups = show["groups"].as_array().unwrap();
+    assert!(groups.contains(&json!("Color lights")), "{groups:?}");
+    assert!(groups.contains(&json!("White lights")), "{groups:?}");
+    let lights = show["lights"].as_array().unwrap();
+    let count = |color: bool| lights.iter().filter(|l| l["color"] == color).count();
+    let (msg, err) = mcp
+        .tool(
+            "set_lights",
+            json!({"groups": ["color lights"], "intensity": 60, "color": "Amber", "clear_others": true}),
+        )
+        .await;
+    assert!(!err, "{msg}");
+    assert_eq!(
+        msg,
+        format!("Set {} lights to 60% amber, others off", count(true))
+    );
+    let (msg, err) = mcp
+        .tool(
+            "set_lights",
+            json!({"groups": ["White lights"], "intensity": 40}),
+        )
+        .await;
+    assert!(
+        !err && msg.starts_with(&format!("Set {} light", count(false))),
+        "{msg}"
+    );
+    let (msg, err) = mcp
+        .tool("set_lights", json!({"groups": ["Nope"], "intensity": 40}))
+        .await;
+    assert!(err && msg.contains("\"Color lights\""), "{msg}");
+    let (msg, _) = mcp
+        .tool(
+            "set_lights",
+            json!({"lights": ["q12-ll"], "color": "#ff8000"}),
+        )
+        .await;
+    assert!(msg.ends_with("#ff8000"), "{msg}");
+    let (msg, err) = mcp.tool("record_cue", json!({"name": "Amber"})).await;
+    assert!(!err && !msg.contains("off in this cue"), "{msg}");
+
+    // A cue with every light off says so.
+    let (msg, err) = mcp
+        .tool("set_lights", json!({"all": true, "intensity": 0}))
+        .await;
+    assert!(!err, "{msg}");
+    let (msg, err) = mcp.tool("record_cue", json!({"name": "Dark"})).await;
+    assert!(!err && msg.contains("Every light is off"), "{msg}");
+
     // Stop agents.
     send(&mut ws, json!({"type": "set_agents", "on": false})).await;
     state_where(&mut ws, |v| v["meta"]["agents"]["on"] == false).await;
