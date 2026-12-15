@@ -38,7 +38,7 @@ jobs:
           dpkg-deb -c "$deb" | tee contents.txt
           for f in usr/bin/simple-lights usr/bin/simple-lights-app usr/lib/Lights/ui/index.html \
                    etc/ufw/applications.d/lights usr/lib/firewalld/services/lights.xml; do
-            grep -q " ./$f$" contents.txt || { echo "missing $f"; exit 1; }
+            grep -qE " (\./)?$f$" contents.txt || { echo "missing $f"; exit 1; }
           done
           sudo dpkg -i "$deb"
           sudo ufw app info Lights | grep 7700/tcp
