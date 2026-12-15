@@ -3,6 +3,10 @@
 //! This runs the same server as `simple-lights` inside the app and points a
 //! window at it, so the screens behave exactly as they do in a browser.
 //! Closing the window saves the show and leaves the lights as they are.
+//!
+//! `--serve` runs the server with no window instead, like the `simple-lights`
+//! program, so one package covers both. The Linux packages add a
+//! `simple-lights` command that does this.
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
@@ -24,7 +28,22 @@ fn ui_dir(app: &tauri::App) -> Option<PathBuf> {
     Config::default_ui_dir()
 }
 
-fn main() {
+/// The screens bundled with the app, found without starting a window.
+fn bundled_ui_dir(info: &tauri::PackageInfo) -> Option<PathBuf> {
+    let dir = tauri::utils::platform::resource_dir(info, &tauri::Env::default())
+        .ok()?
+        .join("ui");
+    dir.join("index.html").exists().then_some(dir)
+}
+
+fn main() -> std::process::ExitCode {
+    let context = tauri::generate_context!();
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.first().map(String::as_str) == Some("--serve") {
+        let ui = bundled_ui_dir(context.package_info());
+        let runtime = tokio::runtime::Runtime::new().expect("couldn't start");
+        return runtime.block_on(server::cli::run(&args[1..], ui));
+    }
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
             // A second launch just brings the first window forward.
@@ -70,7 +89,7 @@ fn main() {
                 .build()?;
             Ok(())
         })
-        .build(tauri::generate_context!())
+        .build(context)
         .expect("couldn't start the app")
         .run(|app, event| {
             if let RunEvent::Exit = event {
@@ -82,6 +101,7 @@ fn main() {
                 }
             }
         });
+    std::process::ExitCode::SUCCESS
 }
 
 /// Quote a string for JavaScript.

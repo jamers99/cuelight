@@ -280,8 +280,17 @@ pub fn firewall_help(port: u16) -> FirewallHelp {
     } else {
         None
     };
+    // The Linux packages install a "Lights" profile for each firewall, for
+    // the default port. Use it when it's there: the rule then reads as
+    // Lights, and goes with the profile when the app is removed.
+    let profile = |path: &str| port == crate::DEFAULT_PORT && Path::new(path).exists();
     let command = match (os, tool) {
+        (_, Some("ufw")) if profile(UFW_PROFILE) => Some("sudo ufw allow Lights".to_string()),
         (_, Some("ufw")) => Some(format!("sudo ufw allow {port}/tcp")),
+        (_, Some("firewalld")) if profile(FIREWALLD_SERVICE) => Some(
+            "sudo firewall-cmd --permanent --add-service=lights && sudo firewall-cmd --reload"
+                .to_string(),
+        ),
         (_, Some("firewalld")) => Some(format!(
             "sudo firewall-cmd --permanent --add-port={port}/tcp && sudo firewall-cmd --reload"
         )),
@@ -292,6 +301,10 @@ pub fn firewall_help(port: u16) -> FirewallHelp {
     };
     FirewallHelp { os, tool, command }
 }
+
+/// Where the Linux packages put the firewall profiles (see `packaging/linux`).
+const UFW_PROFILE: &str = "/etc/ufw/applications.d/lights";
+const FIREWALLD_SERVICE: &str = "/usr/lib/firewalld/services/lights.xml";
 
 /// Which Linux firewall is in charge, from files anyone can read (asking the
 /// tools themselves needs root). Looked up once.

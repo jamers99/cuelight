@@ -1,0 +1,9 @@
+[Desktop Entry]
+Categories=Utility;
+Comment=Simple stage lighting
+Exec=simple-lights-app
+StartupWMClass=simple-lights-app
+Icon=simple-lights-app
+Name=Lights
+Terminal=false
+Type=Application

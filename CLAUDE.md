@@ -10,7 +10,9 @@ a Claude Doc; if they disagree, ask.
 
 The first version (steps 1 to 7 of the plan) is built and pushed, and so are
 step 8 (agent control over MCP, for setup), step 9 (fixture setup and the
-phone and tablet remote with a QR code) and step 10 (the calmer design pass).
+phone and tablet remote with a QR code), step 10 (the calmer design pass) and
+step 11 (installable packages that open the firewall port at install time).
+Step 12 (groups for older shows) is next.
 Not yet tried on a real phone or with a real Claude Code client. Not yet tried
 on the real box: the ENTTEC output, whether the Pro holds its last look while
 the app restarts, the EVE F-50Z fixture file (written from the manual, marked
@@ -67,3 +69,18 @@ Decisions made while building, beyond the plan:
   works without WebKitGTK.
 - Run `cargo fmt --all`, `cargo clippy --all-targets` and `cargo test` before
   committing, and `npm run check && npm test` in `ui` when the screens change.
+
+Packaging (step 11):
+
+- `.github/workflows/packages.yml` builds .deb, .rpm, AppImage, the Windows
+  NSIS installer and the Arch package (`packaging/arch/PKGBUILD`), and checks
+  each one installs. Files it ships live in `packaging/`.
+- The app never opens the firewall itself. The Windows installer adds and
+  removes a netsh rule (`packaging/windows/hooks.nsh`, per-machine install).
+  Linux packages ship a ufw profile and a firewalld service, not turned on.
+  `firewall_help` in `crates/server/src/remote.rs` points at them when they are
+  installed and the port is `DEFAULT_PORT`.
+- `simple-lights-app --serve` runs the server with no window, using the
+  bundled screens; `/usr/bin/simple-lights` is a shell wrapper for it.
+- Not yet tried: a real Windows install, the hint wording on Windows and Mac,
+  the phone remote on a real phone.

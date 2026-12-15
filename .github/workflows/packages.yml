@@ -1,0 +1,115 @@
+name: Packages
+
+# Builds the installers. Runs on version tags, by hand, and when the
+# packaging changes on main.
+on:
+  push:
+    tags: ['v*']
+    branches: [main]
+    paths:
+      - 'packaging/**'
+      - 'crates/app/**'
+      - '.github/workflows/packages.yml'
+  workflow_dispatch:
+
+jobs:
+  linux:
+    name: Linux (.deb, .rpm, AppImage)
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev libudev-dev pkg-config rpm ufw
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+      - run: npm ci && npm run build
+        working-directory: ui
+      - run: npx --yes @tauri-apps/cli@2 build --bundles deb,rpm,appimage
+        working-directory: crates/app
+      - name: Check the .deb
+        run: |
+          deb=$(ls target/release/bundle/deb/*.deb)
+          dpkg-deb -c "$deb" | tee contents.txt
+          for f in usr/bin/simple-lights usr/bin/simple-lights-app usr/lib/Lights/ui/index.html \
+                   etc/ufw/applications.d/lights usr/lib/firewalld/services/lights.xml; do
+            grep -q " ./$f$" contents.txt || { echo "missing $f"; exit 1; }
+          done
+          sudo dpkg -i "$deb"
+          sudo ufw app info Lights | grep 7700/tcp
+          simple-lights --port 7740 --data-dir "$RUNNER_TEMP/lights" & pid=$!
+          for i in $(seq 1 30); do curl -sf http://127.0.0.1:7740/ | grep -q '<title>Lights' && break; sleep 1; done
+          curl -sf http://127.0.0.1:7740/ | grep -q '<title>Lights'
+          kill $pid; wait $pid || true
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-packages
+          path: |
+            target/release/bundle/deb/*.deb
+            target/release/bundle/rpm/*.rpm
+            target/release/bundle/appimage/*.AppImage
+          retention-days: 30
+
+  windows:
+    name: Windows installer
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+      - run: npm ci && npm run build
+        working-directory: ui
+      - run: npx --yes @tauri-apps/cli@2 build --bundles nsis
+        working-directory: crates/app
+      - name: Install quietly and check the firewall rule
+        shell: pwsh
+        run: |
+          $setup = Get-ChildItem target/release/bundle/nsis/*-setup.exe | Select-Object -First 1
+          Start-Process $setup.FullName -ArgumentList '/S' -Wait
+          $rule = Get-NetFirewallRule -DisplayName 'Lights' | Get-NetFirewallPortFilter
+          if ($rule.LocalPort -ne '7700') { throw "no firewall rule for 7700" }
+          $uninstall = Get-ChildItem "$env:ProgramFiles\Lights\uninstall.exe"
+          Start-Process $uninstall.FullName -ArgumentList '/S' -Wait
+          Start-Sleep -Seconds 5
+          if (Get-NetFirewallRule -DisplayName 'Lights' -ErrorAction SilentlyContinue) { throw "rule left after uninstall" }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-installer
+          path: target/release/bundle/nsis/*-setup.exe
+          retention-days: 30
+
+  arch:
+    name: Arch package (PKGBUILD)
+    runs-on: ubuntu-latest
+    container: archlinux:latest
+    steps:
+      - run: pacman -Syu --noconfirm --needed base-devel git rust nodejs npm webkit2gtk-4.1 gtk3
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Build from this commit
+        run: |
+          useradd -m builder
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          mkdir /tmp/pkg && cp packaging/arch/PKGBUILD /tmp/pkg/
+          sed -i "s|git+https://github.com/jamers99/simple-lights.git|git+file://$GITHUB_WORKSPACE#commit=$GITHUB_SHA|" /tmp/pkg/PKGBUILD
+          chown -R builder /tmp/pkg
+          su builder -c "git config --global --add safe.directory '*' && cd /tmp/pkg && makepkg --noconfirm"
+          pacman -Qlp /tmp/pkg/*.pkg.tar.zst | tee files.txt
+          grep -q '/usr/lib/Lights/ui/index.html' files.txt
+          grep -q '/etc/ufw/applications.d/lights' files.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: arch-package
+          path: /tmp/pkg/*.pkg.tar.zst
+          retention-days: 30

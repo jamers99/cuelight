@@ -85,8 +85,36 @@ Options for `cargo run -p server --`: `--enttec` or `--sim` to pick the output,
 If the window is blank on an NVIDIA laptop, start it with
 `WEBKIT_DISABLE_DMABUF_RENDERER=1`.
 
-To make an installable package (`.deb`, AppImage):
-`cargo install tauri-cli --version "^2" && cd crates/app && cargo tauri build`.
+## Install it
+
+The **Packages** workflow on GitHub builds installers. Open the latest run under
+Actions and download the one you need:
+
+- **Arch / Omarchy:** `arch-package`, then `sudo pacman -U simple-lights-git-*.pkg.tar.zst`.
+  Or build it yourself: `cd packaging/arch && makepkg -si`.
+- **Debian / Ubuntu:** `linux-packages`, then `sudo apt install ./Lights_*.deb`.
+  Fedora gets the `.rpm` from the same download.
+- **AppImage:** runs anywhere, but doesn't install the firewall profile below.
+- **Windows:** `windows-installer`. It asks for admin rights so it can let
+  phones in through Windows Firewall (TCP 7700, private networks only). Wi-Fi
+  marked Public still blocks phones.
+
+The packages give you two commands: `simple-lights-app` opens the window, and
+`simple-lights` runs with no window (same options as `cargo run -p server --`).
+On Windows, run `simple-lights-app.exe --serve` from the install folder for no window.
+
+### Letting phones in (Linux)
+
+The Linux packages ship a firewall profile but don't turn it on. Once:
+
+```sh
+sudo ufw allow Lights                      # ufw (Omarchy)
+sudo firewall-cmd --permanent --add-service=lights && sudo firewall-cmd --reload   # firewalld (Fedora)
+```
+
+Keep the port at 7700, since the profile and the Windows rule only open 7700.
+
+To build an installer here: `cd crates/app && npx @tauri-apps/cli@2 build`.
 
 ## At church with the ENTTEC
 

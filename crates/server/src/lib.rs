@@ -7,6 +7,7 @@
 
 mod access;
 mod agents;
+pub mod cli;
 pub mod output;
 mod remote;
 mod showmode;
@@ -37,6 +38,10 @@ use showmode::Inhibitor;
 pub const ENGINE_HZ: u64 = 40;
 /// Save this long after the last change.
 const AUTOSAVE_AFTER: Duration = Duration::from_millis(1500);
+
+/// The usual port. Firewall rules from the installers open this one, so keep
+/// it fixed unless `--port` says otherwise.
+pub const DEFAULT_PORT: u16 = 7700;
 
 #[derive(Debug, Clone)]
 pub struct Config {
@@ -91,7 +96,7 @@ impl Config {
 impl Default for Config {
     fn default() -> Self {
         Config {
-            port: 7700,
+            port: DEFAULT_PORT,
             data_dir: Config::default_data_dir(),
             show: None,
             ui_dir: Config::default_ui_dir(),

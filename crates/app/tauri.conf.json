@@ -13,12 +13,41 @@
   },
   "bundle": {
     "active": true,
-    "targets": ["deb", "appimage"],
-    "icon": ["icons/icon.png"],
+    "targets": "all",
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ],
     "resources": {
       "../../ui/dist/": "ui/"
     },
     "category": "Utility",
-    "shortDescription": "Simple stage lighting"
+    "shortDescription": "Simple stage lighting",
+    "linux": {
+      "deb": {
+        "files": {
+          "/usr/bin/simple-lights": "../../packaging/linux/simple-lights",
+          "/etc/ufw/applications.d/lights": "../../packaging/linux/ufw-lights",
+          "/usr/lib/firewalld/services/lights.xml": "../../packaging/linux/firewalld-lights.xml"
+        }
+      },
+      "rpm": {
+        "files": {
+          "/usr/bin/simple-lights": "../../packaging/linux/simple-lights",
+          "/etc/ufw/applications.d/lights": "../../packaging/linux/ufw-lights",
+          "/usr/lib/firewalld/services/lights.xml": "../../packaging/linux/firewalld-lights.xml"
+        }
+      }
+    },
+    "windows": {
+      "nsis": {
+        "installMode": "perMachine",
+        "installerHooks": "../../packaging/windows/hooks.nsh"
+      }
+    }
   }
 }
