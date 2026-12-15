@@ -1,6 +1,6 @@
 # Lighting app plan (from QLC+)
 
-Dec 13, 2026 · James Esh. Copied from the Claude Doc "Lighting app plan (from QLC+)"; the doc is the living version.
+Dec 13, 2026 · James Esh. Copied from the Claude Doc "Lighting app plan (from QLC+)" on Dec 15, 2026; the doc is the living version.
 
 ## Recommendation in short
 
@@ -98,7 +98,7 @@ Make "where the DMX goes" a setting, with two choices: the ENTTEC or the simulat
 
 No 3D, no beams, no room model. QLC+ 5's 3D view is far more work than this and isn't needed to plan a show. You can add a photo of the stage as the background later.
 
-*(Mockup in the doc: the main screen with the 2D stage on the left showing the six lights, the cue list on the right with the live cue highlighted and the next cue marked, a big GO and a Back button under it, and the master fader and Blackout under the stage. A pill in the top bar shows the output: simulator or ENTTEC.)*
+*Diagram: One screen runs the show: stage, cues and a big GO (main screen mockup · first version)*
 
 Your six lights glow on a simple top-down stage in the colors they'd show, beside the cue list, a big GO, the master fader and blackout. It looks and works the same at home on the simulator as it does at church with the ENTTEC plugged in.
 
@@ -124,6 +124,7 @@ Put the timing-sensitive work in Rust and the screens in Svelte, joined by a Web
 - **Server (Rust, `axum` with its `ws` feature, on `tokio`):** serves the screens and a WebSocket on `127.0.0.1`. It sends the current state and live channel values about 30 times a second and takes commands like GO, "set this light red" or "save". It accepts only its own pages (an Origin check), so a random website can't send GO. `serde` turns messages into JSON, and `ts-rs` writes matching TypeScript types.
 - **Screens (Svelte 5 with Vite):** stage view in SVG, cue list, scenes, live panel. Opened in Chrome during development and tests.
 - **Tauri 2 window:** for the real app, Tauri starts the engine and points its window at the engine's own server, so the window and the browser load exactly the same thing. `tauri-plugin-single-instance` stops two copies fighting over the ENTTEC.
+- **Phones and tablets:** the server is the main program. Run it on the laptop plugged into the ENTTEC, and open the same page on a tablet or phone over the Wi-Fi. A Remote screens switch makes it listen on the network and shows a QR code and a short join code, so nobody else on the Wi-Fi can take the lights. If a tablet drops off, the laptop keeps running the show. The Tauri window stays as the small one-file app around the same server.
 - **Show file:** one JSON file with a version number, saved safely (write a temp file, then swap it in) with a few rolling backups. Edits go through commands, which makes undo straightforward.
 - **Fixture files:** read `.qxf` XML with `quick-xml`.
 
@@ -157,6 +158,7 @@ On cloud machines, keep the Tauri crate out of the default build (it needs the W
 5. **Live:** master fader and blackout.
 6. **Save and open** the show file, with autosave.
 7. **Tauri window:** wrap it all up as an app on your laptop.
+8. **Agent control (after the first version):** an MCP server inside the app, so an agent on your laptop can set up lights and build cues. Then Remote screens for phones and tablets. See Agent control below.
 
 **Later:** groups and saved colors, effects, the APC mini mk2, a phone remote (the WebSocket makes this easy, but add a simple PIN before opening it to the church Wi-Fi), Art-Net or sACN, a fixture editor and importing more `.qxf` files.
 
@@ -165,6 +167,51 @@ On cloud machines, keep the Tauri crate out of the default build (it needs the W
 **Timing:** keep QLC+ and your saved project for the Christmas event. Aim to run a rehearsal on the new app early in 2027, well before the May 22 opening.
 
 **Next step:** give this doc to Claude Code and ask it to set up the repo and start with step 1.
+
+## Agent control
+
+Add an MCP server inside the app's own server, at `http://127.0.0.1:7700/mcp`, for setting up shows: "make a show for a Christmas event, I have four PARs on stands and two fresnels". Agents like Claude Code speak MCP already, so they find the tools and their descriptions with no glue code. It runs the same commands the screens send, so undo, autosave and the stage view work the same, and every agent change shows on screen as it happens.
+
+| Option | Verdict |
+| --- | --- |
+| **MCP server built into the app (pick)** | One set of rules for screens and agents, using the official Rust MCP crate (`rmcp`) on the existing axum server. |
+| REST API | Easy to call from a script, but an agent needs a hand-written tool list for it, and it's a second set of routes to keep in step. Add later if a script wants it. |
+| Separate MCP program that talks to the WebSocket | Suits clients that only start local programs. Add it as a thin bridge only if a client needs one. |
+| Command-line tool (`lights go`) | Fine for scripts, weak for an agent that needs to see what's on stage. |
+
+**Reach:** the laptop only, even when Remote screens is on. The app's settings show the line to connect Claude Code, with your token filled in: `claude mcp add --transport http lights http://127.0.0.1:7700/mcp --header "Authorization: Bearer <token>"`.
+
+**What it exposes:**
+
+| Tool | What it does |
+| --- | --- |
+| `get_show`, `get_state` | Lights, cues with fade times, current cue, master, blackout, output, show mode |
+| `get_stage` | What the simulator shows for each light right now, the same numbers the stage view draws |
+| `preview_look` | Takes lights, color and brightness and returns what the stage would show, without touching the output |
+| `search_fixtures`, `get_fixture` | Find a light's model in the bundled QLC+ library and see its modes and channels |
+| `add_light`, `update_light`, `remove_light` | Patch the rig: name, model, mode, DMX address, group and place on the stage |
+| `set_lights`, `clear_live` | Set lights by name, id or group ("left stand"), brightness 0 to 1, color by name or RGB; same as the programmer |
+| `record_cue`, `update_cue`, `rename_cue`, `set_cue_fade`, `move_cue`, `delete_cue` | Build and edit the cue list |
+| `go`, `back`, `goto_cue` | Step through the cues to check them |
+| `undo`, `redo`, `save`, `list_shows`, `open_show`, `new_show` | Show housekeeping, shows picked by name |
+
+**Fixtures:** bundle the QLC+ fixture library (about 1,800 `.qxf` files, Apache 2.0) so the agent and a future patch screen can find most common lights. Your own files still load beside them.
+
+**Safety limits:**
+
+- **Off until you turn it on:** a switch, "Let agents set up shows", plus a token the agent must send. The server keeps checking Host and Origin, so a web page can't drive it.
+- **No agents during a show:** in show mode agents can read but change nothing, GO included.
+- **You can always see and stop it:** each agent change shows as a line in the app ("Agent recorded cue 4, Sunrise"), and a Stop agents button sits in the top bar while one is connected. Every change goes through undo.
+- **Checked patching:** addresses stay between 1 and 512 and lights can't overlap.
+- **Out of reach:** agents can't switch between simulator and ENTTEC, delete show files, use file paths, or touch strobe. Setting up with the output on the simulator keeps the real lights out of it.
+
+**Where it fits:**
+
+1. Step 8, agent setup and fixture setup: patch commands and the fixture library in the engine; a fixture setup screen to search the library, add, address, name, group and place lights; the `/mcp` endpoint with a token and the on switch; the show-mode lock, activity line and Stop agents; Rust tests that drive it with an MCP client; README steps to connect Claude Code.
+2. Step 9, Remote screens: the network switch with QR code and join code, and a phone layout with big GO and Back, now and next, master and blackout.
+3. Step 10, design pass: make the whole app look calm and professional, not tacky. One clear type scale, a small dark palette with a single accent colour, quieter borders and buttons, consistent spacing, and no extra glow or gradients. GO stays the one big bright thing. Check every screen on a laptop, a tablet and a phone, and keep the browser tests passing.
+4. Step 11, installable packages and the firewall. A firewall on the laptop can block phones (seen with ufw on Omarchy: the phone shows a blank page that keeps loading). The app already shows a firewall hint in Connect when no phone gets through within 20 seconds, and it never opens the port itself. The packages should open it at install time, never at runtime. Windows: the Tauri NSIS installer adds an inbound rule for TCP 7700 on Private networks and removes it on uninstall (Wi-Fi marked Public still blocks phones). Linux (.deb, AppImage notes, Arch PKGBUILD): ship a ufw app profile (`/etc/ufw/applications.d/lights`) and a firewalld service (`/usr/lib/firewalld/services/lights.xml`) for TCP 7700 without turning them on, so the hint's fix becomes `sudo ufw allow Lights` or `sudo firewall-cmd --permanent --add-service=lights`. macOS: nothing to install; a signed app gets the system's allow prompt. Keep 7700 as the default port so the rules stay valid; the hint already shows a changed port. Still to check: the phone remote end to end on a real phone, and the hint's wording on real Windows and Mac machines.
+5. Step 12, groups for older shows: shows saved by the first version have no light groups, so the group buttons and agents' group picks have nothing to work with. Offer a one-time prompt, or group lights by default (for example by stand, or color and white), when such a show opens.
 
 ## Sources
 

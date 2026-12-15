@@ -348,15 +348,18 @@ async fn agents_set_up_a_show_over_mcp() {
     assert_eq!(night.as_object().unwrap().len(), 4, "only the cyc: {night}");
     assert_eq!(show["cues"][1]["lights_on"].as_object().unwrap().len(), 10);
 
-    // The app's screens see the agent's work and its activity line.
+    // The app's screens see the agent's work and its activity line. The
+    // activity line is noted just after the cue lands, so wait for both
+    // rather than taking the first state with two cues.
     let st = state_where(&mut ws, |v| {
         v["state"]["show"]["cues"].as_array().unwrap().len() == 2
+            && v["meta"]["agents"]["activity"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|a| a["text"].as_str().unwrap().contains("Recorded cue 2"))
     })
     .await;
-    let activity = st["meta"]["agents"]["activity"].as_array().unwrap();
-    assert!(activity
-        .iter()
-        .any(|a| a["text"].as_str().unwrap().contains("Recorded cue 2")));
     assert_eq!(st["meta"]["agents"]["busy"], true);
 
     // Show mode: agents can look but not change anything.
