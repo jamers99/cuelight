@@ -219,7 +219,7 @@ impl App {
         let access = self.access();
         Meta {
             agents: access.agents_meta(self.port, local),
-            remote: access.remote_meta(local),
+            remote: access.remote_meta(local, self.port),
             show_file: inner
                 .show_path
                 .file_stem()
@@ -539,6 +539,13 @@ pub(crate) fn build_router(app: &Arc<App>, via: Via) -> Router {
         }
         _ => router.fallback(no_ui),
     };
+    if matches!(via, Via::Lan(_)) {
+        // Last, so it sees every request, the pages included.
+        router = router.layer(axum::middleware::from_fn_with_state(
+            app.clone(),
+            remote::mark_reached,
+        ));
+    }
     router.layer(Extension(via)).with_state(app.clone())
 }
 
