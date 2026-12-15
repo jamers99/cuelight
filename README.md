@@ -46,10 +46,11 @@ agent and remote settings. Turn it off, or press **Forget them**, to send everyo
 By default the app listens on this computer's Wi-Fi and wired addresses. Use
 `--lan IP` (more than once if needed) to pick the address yourself.
 
-## APC mini mk2
+## Controllers (APC mini mk2)
 
 Plug an Akai APC mini mk2 into the laptop and the app finds it within a couple
-of seconds (Connect shows it). Unplug it any time.
+of seconds (Connect shows it). Unplug it any time. Its layout comes from a
+profile file, `crates/controllers/profiles/apc-mini-mk2.json`:
 
 - **Top 6 rows of pads:** cues 1 to 48. Green is the live cue, bright white is
   next. Right-hand buttons 1 and 2 show the previous and next 48 cues.
@@ -61,6 +62,38 @@ of seconds (Connect shows it). Unplug it any time.
 A fader only takes over once it reaches the level it controls, so touching one
 never makes a light jump. Use `--no-controller` to leave it alone. On Linux
 the app needs ALSA (`alsa-lib` on Arch), which the packages pull in.
+
+### Another controller, or a different layout
+
+Copy the APC mini mk2 profile into the `controllers` folder in the app's data
+folder (`~/.local/share/simple-lights/controllers/` on Linux) and change it.
+A file with the same `name` replaces the bundled one, and a new name adds
+another controller. The app reads the folder when it starts, and Connect lists
+any file it couldn't read.
+
+A profile says how to find the controller's MIDI port (`ports`), what its
+pads, buttons and faders are (`controls`: a note or `cc`, where it sits, and
+an `action`), and how to light them (`feedback`). Actions: `go`, `back`,
+`clear_live`, `blackout`, `shift`, `previous_page`, `next_page`, `master`,
+`{"cue": n}`, `{"color": "#ff0000"}`, `{"pick_light": n}` and
+`{"light_level": n}`. It's the same idea as QLC+'s `.qxi` input profiles,
+except ours also say what each control does, so there's nothing to set up
+after plugging it in.
+
+### Try it without the controller
+
+`crates/controller-sim` is a separate little program that draws the
+controller on screen and opens MIDI ports named after it, so the app finds it
+like the real one (Linux and macOS):
+
+```sh
+cargo run -p server            # the app, in one terminal
+cargo run -p controller-sim    # then open http://127.0.0.1:7710/
+```
+
+`--profile my-controller.json` draws another profile, and `--lan` lets a
+tablet open it. Windows can't do this, because programs there can't open their
+own MIDI ports.
 
 ## AI agents
 
@@ -170,8 +203,14 @@ npm run e2e                      # Playwright, Chromium and WebKit (after npm ru
 
 ## Layout
 
-- `crates/dmx-output`: the ENTTEC Pro message, finding the box, and a sender
-  thread that resends about 40 times a second and reconnects after an unplug.
+- `crates/dmx-output`: the outputs, each a plug-in behind one trait
+  (`outputs.rs`: the simulator and the ENTTEC), the ENTTEC Pro message,
+  finding the box, and a sender thread that resends about 40 times a second
+  and reconnects after an unplug.
+- `crates/controllers`: MIDI controllers. Profile files in `profiles/`, the
+  code that turns presses into show commands and the show into pad lights,
+  and the MIDI glue that finds and runs a plugged-in controller.
+- `crates/controller-sim`: the on-screen controller, a separate program.
 - `crates/dmx-test`: a small command that turns one channel up.
 - `crates/engine`: fixtures (QLC+ `.qxf` files and the bundled library), the
   patch, the show, scenes, cues, fades, master, blackout, undo. No IO, no

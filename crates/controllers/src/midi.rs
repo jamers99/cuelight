@@ -1,22 +1,21 @@
-//! Finds an APC mini mk2 plugged into this computer, connects it, and keeps
-//! its pad lights in step with the show. What each control does is in
-//! [`crate::apc`].
+//! Finds a controller among this computer's MIDI ports, connects it, and
+//! keeps its pad lights in step with the show.
 //!
-//! Runs on its own thread. It looks for the controller every couple of
-//! seconds, so it can be plugged in or out at any time.
+//! Runs on its own thread. It looks every couple of seconds, so a
+//! controller can be plugged in or out at any time.
 
-use std::sync::atomic::Ordering;
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError};
 use std::sync::{Arc, Weak};
 use std::time::{Duration, Instant};
 
+use engine::session::Command;
 use midir::{Ignore, MidiInput, MidiInputConnection, MidiOutput, MidiOutputConnection};
 
-use crate::apc::{parse, Apc, Leds, View};
-use crate::App;
+use crate::profile::{Ports, Profile};
+use crate::surface::{Leds, Surface, View};
 
 const CLIENT: &str = "Lights";
-/// How often to look for the controller while it isn't plugged in.
+/// How often to look for a controller while none is plugged in.
 const LOOK_EVERY: Duration = Duration::from_secs(2);
 /// When this computer has no MIDI at all, look less often.
 const NO_MIDI_LOOK_EVERY: Duration = Duration::from_secs(15);
@@ -25,27 +24,42 @@ const CHECK_EVERY: Duration = Duration::from_secs(1);
 /// Longest wait between pad light updates.
 const LED_TICK: Duration = Duration::from_millis(30);
 
-pub(crate) fn spawn(app: &Arc<App>) {
-    let app = Arc::downgrade(app);
+/// The app the controller drives.
+pub trait Host: Send + Sync + 'static {
+    /// The show as the controller sees it.
+    fn view(&self) -> View;
+    /// Run one command. One that doesn't apply (like a cue that was just
+    /// deleted) is simply ignored.
+    fn run(&self, cmd: Command);
+    /// A controller was plugged in (Some) or unplugged (None).
+    fn connected(&self, profile: Option<&Profile>);
+    /// The app is closing.
+    fn closed(&self) -> bool;
+}
+
+/// Starts looking for any of `profiles`, and stops when the host is gone
+/// or closed.
+pub fn spawn<H: Host>(host: &Arc<H>, profiles: Vec<Profile>) {
+    let host = Arc::downgrade(host);
     let _ = std::thread::Builder::new()
         .name("controller".into())
-        .spawn(move || watch(app));
+        .spawn(move || watch(host, profiles));
 }
 
-fn alive(app: &Weak<App>) -> Option<Arc<App>> {
-    app.upgrade().filter(|a| !a.closed.load(Ordering::Relaxed))
+fn alive<H: Host>(host: &Weak<H>) -> Option<Arc<H>> {
+    host.upgrade().filter(|h| !h.closed())
 }
 
-fn watch(app: Weak<App>) {
+fn watch<H: Host>(host: Weak<H>, profiles: Vec<Profile>) {
     let mut next_look = Instant::now();
     loop {
-        if alive(&app).is_none() {
+        if alive(&host).is_none() {
             return;
         }
         if Instant::now() >= next_look {
-            match connect() {
+            match connect(&profiles) {
                 Ok(Some(device)) => {
-                    drive(&app, device);
+                    drive(&host, device);
                     next_look = Instant::now() + LOOK_EVERY;
                 }
                 Ok(None) => next_look = Instant::now() + LOOK_EVERY,
@@ -57,30 +71,37 @@ fn watch(app: Weak<App>) {
 }
 
 struct Device {
-    name: String,
+    profile: Profile,
     port: String,
     _input: MidiInputConnection<()>,
     messages: Receiver<Vec<u8>>,
     output: MidiOutputConnection,
 }
 
-/// Pick the controller's main port out of the port names. The mk2 has two:
-/// its control port (pads, faders, lights) and a notes port we don't use.
-pub(crate) fn pick(names: &[String]) -> Option<usize> {
-    let apc: Vec<(usize, String)> = names
+/// Picks a controller's main port out of the port names. Some controllers
+/// have more than one (the APC mini mk2 has a control port and a notes
+/// port), so the profile says which to prefer and which to avoid.
+pub fn pick(ports: &Ports, names: &[String]) -> Option<usize> {
+    let lower = |s: &str| s.to_lowercase();
+    let matches = lower(&ports.matches);
+    let found: Vec<(usize, String)> = names
         .iter()
         .enumerate()
-        .map(|(i, n)| (i, n.to_lowercase()))
-        .filter(|(_, n)| n.contains("apc mini mk2"))
+        .map(|(i, n)| (i, lower(n)))
+        .filter(|(_, n)| n.contains(&matches))
         .collect();
-    apc.iter()
-        .find(|(_, n)| n.contains("contr"))
+    let preferred = ports
+        .prefer
+        .as_deref()
+        .map(lower)
+        .and_then(|p| found.iter().find(|(_, n)| n.contains(&p)));
+    preferred
         .or_else(|| {
-            apc.iter().find(|(_, n)| {
-                !n.contains("notes") && !n.contains("midiin2") && !n.contains("midiout2")
-            })
+            found
+                .iter()
+                .find(|(_, n)| !ports.avoid.iter().any(|a| n.contains(&lower(a))))
         })
-        .or(apc.first())
+        .or(found.first())
         .map(|(i, _)| *i)
 }
 
@@ -92,9 +113,9 @@ fn input_names(input: &MidiInput) -> Vec<String> {
         .collect()
 }
 
-/// Ok(None) when the controller isn't plugged in; Err when this computer
-/// has no MIDI.
-fn connect() -> Result<Option<Device>, String> {
+/// Ok(None) when no known controller is plugged in; Err when this
+/// computer has no MIDI.
+fn connect(profiles: &[Profile]) -> Result<Option<Device>, String> {
     // Without the sequencer ALSA prints an error on every try.
     if cfg!(target_os = "linux") && !std::path::Path::new("/dev/snd/seq").exists() {
         return Err("no MIDI on this computer".into());
@@ -110,7 +131,10 @@ fn connect() -> Result<Option<Device>, String> {
         .iter()
         .map(|p| output.port_name(p).unwrap_or_default())
         .collect();
-    let (Some(i), Some(o)) = (pick(&in_names), pick(&out_names)) else {
+    let Some((profile, i, o)) = profiles
+        .iter()
+        .find_map(|p| Some((p, pick(&p.ports, &in_names)?, pick(&p.ports, &out_names)?)))
+    else {
         return Ok(None);
     };
     let port = in_names[i].clone();
@@ -129,7 +153,7 @@ fn connect() -> Result<Option<Device>, String> {
         .connect(&out_ports[o], "lights-out")
         .map_err(|e| e.to_string())?;
     Ok(Some(Device {
-        name: "APC mini mk2".into(),
+        profile: profile.clone(),
         port,
         _input: input,
         messages,
@@ -145,27 +169,20 @@ fn still_plugged_in(port: &str) -> bool {
     }
 }
 
-fn set_status(app: &App, name: Option<String>) {
-    *app.controller.lock().unwrap_or_else(|e| e.into_inner()) = name;
-    app.bump();
-}
+fn drive<H: Host>(weak: &Weak<H>, mut device: Device) {
+    let Some(host) = alive(weak) else { return };
+    eprintln!(
+        "Controller connected: {} ({})",
+        device.profile.name, device.port
+    );
+    host.connected(Some(&device.profile));
+    drop(host);
 
-fn view(app: &App) -> View {
-    let inner = app.lock();
-    View::read(&inner.session, app.now())
-}
-
-fn drive(weak: &Weak<App>, mut device: Device) {
-    let Some(app) = alive(weak) else { return };
-    eprintln!("Controller connected: {} ({})", device.name, device.port);
-    set_status(&app, Some(device.name.clone()));
-    drop(app);
-
-    let mut apc = Apc::new();
+    let mut surface = Surface::new(device.profile.clone());
     let mut shown: Option<Leds> = None;
     let mut checked = Instant::now();
     let unplugged = loop {
-        let Some(app) = alive(weak) else { break false };
+        let Some(host) = alive(weak) else { break false };
 
         // Pads, buttons and faders.
         let mut msgs = Vec::new();
@@ -176,26 +193,18 @@ fn drive(weak: &Weak<App>, mut device: Device) {
         }
         msgs.extend(device.messages.try_iter());
         for msg in msgs {
-            if let Some(input) = parse(&msg) {
-                let v = view(&app);
-                for cmd in apc.handle(input, &v) {
-                    // A press that doesn't apply (like a cue that was just
-                    // deleted) is simply ignored.
-                    let _ = app.apply(cmd);
-                }
+            for cmd in surface.handle(&msg, &host.view()) {
+                host.run(cmd);
             }
         }
 
         // Pad lights.
-        let leds = apc.leds(&view(&app));
-        let mut failed = false;
-        for m in leds.messages(shown.as_ref()) {
-            if device.output.send(&m).is_err() {
-                failed = true;
-                break;
-            }
-        }
-        if failed {
+        let leds = surface.leds(&host.view());
+        if leds
+            .messages(shown.as_ref())
+            .iter()
+            .any(|m| device.output.send(m).is_err())
+        {
             break true;
         }
         shown = Some(leds);
@@ -209,20 +218,22 @@ fn drive(weak: &Weak<App>, mut device: Device) {
     };
     if !unplugged {
         // The app is closing: leave the pads dark.
-        for m in Leds::off().messages(shown.as_ref()) {
-            let _ = device.output.send(&m);
+        if let Some(shown) = &shown {
+            for m in shown.off().messages(Some(shown)) {
+                let _ = device.output.send(&m);
+            }
         }
     } else {
-        eprintln!("Controller unplugged: {}", device.name);
+        eprintln!("Controller unplugged: {}", device.profile.name);
     }
-    if let Some(app) = weak.upgrade() {
-        set_status(&app, None);
+    if let Some(host) = weak.upgrade() {
+        host.connected(None);
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::pick;
+    use super::*;
 
     fn names(n: &[&str]) -> Vec<String> {
         n.iter().map(|s| s.to_string()).collect()
@@ -230,20 +241,24 @@ mod tests {
 
     #[test]
     fn picks_the_control_port() {
+        let apc = Profile::bundled().remove(0).ports;
         // Linux (ALSA) names.
         let linux = names(&[
             "Midi Through:Midi Through Port-0 14:0",
             "APC mini mk2:APC mini mk2 APC mini mk2 Notes 24:1",
             "APC mini mk2:APC mini mk2 APC mini mk2 Contr 24:0",
         ]);
-        assert_eq!(pick(&linux), Some(2));
+        assert_eq!(pick(&apc, &linux), Some(2));
         // Windows names.
         let windows = names(&["MIDIIN2 (APC mini mk2)", "APC mini mk2"]);
-        assert_eq!(pick(&windows), Some(1));
+        assert_eq!(pick(&apc, &windows), Some(1));
+        // The on-screen controller.
+        let sim = names(&["Midi Through", "APC mini mk2 (on screen):Pads 129:0"]);
+        assert_eq!(pick(&apc, &sim), Some(1));
         // The older APC mini uses different notes, so it's left alone.
-        assert_eq!(pick(&names(&["Keyboard", "APC MINI"])), None);
-        assert_eq!(pick(&names(&["Keyboard", "APC MINI mk2"])), Some(1));
-        assert_eq!(pick(&names(&["Keyboard"])), None);
-        assert_eq!(pick(&[]), None);
+        assert_eq!(pick(&apc, &names(&["Keyboard", "APC MINI"])), None);
+        assert_eq!(pick(&apc, &names(&["Keyboard", "APC MINI mk2"])), Some(1));
+        assert_eq!(pick(&apc, &names(&["Keyboard"])), None);
+        assert_eq!(pick(&apc, &[]), None);
     }
 }

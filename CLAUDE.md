@@ -14,7 +14,9 @@ phone and tablet remote with a QR code), step 10 (the calmer design pass) and
 step 11 (installable packages that open the firewall port at install time).
 Step 12 (groups for older shows) is on hold: James finds shift-click and
 All colors / All white enough for now. After that came the APC mini mk2 pads
-and faders (from the plan's "later" list), not yet tried with a real one.
+and faders (from the plan's "later" list), not yet tried with a real one, and
+step 13: inputs and outputs as plug-ins (controller profile files, output
+plug-ins, the separate on-screen controller).
 Not yet tried on a real phone or with a real Claude Code client. Not yet tried
 on the real box: the ENTTEC output, whether the Pro holds its last look while
 the app restarts, the EVE F-50Z fixture file (written from the manual, marked
@@ -87,12 +89,27 @@ Packaging (step 11):
 - Not yet tried: a real Windows install, the hint wording on Windows and Mac,
   the phone remote on a real phone.
 
-APC mini mk2:
+Inputs and outputs (modeled on QLC+: code plugins for outputs, profile
+files for controllers):
 
-- `crates/server/src/apc.rs` is the layout (pure, tested): MIDI in to engine
-  commands, and pad lights out. `controller.rs` is the MIDI glue (midir,
-  ALSA on Linux), on its own thread; it looks for the controller every 2 s
-  and drops it when its port disappears.
+- Outputs: `crates/dmx-output/src/outputs.rs`. Each output is a plug-in
+  behind the `Output` trait (`Simulator`, `EnttecOutput`), listed in
+  `OUTPUTS` and opened with `open(kind, port)`. The server holds a
+  `Box<dyn Output>`. A new DMX box is a new plug-in there.
+- Controllers: `crates/controllers`. `profiles/*.json` are bundled with
+  `include_str!` (`profile.rs`, `BUNDLED`); user files in
+  `<data dir>/controllers/*.json` are added or replace a bundled profile by
+  `name`, and broken ones show in Connect. `surface.rs` is the generic
+  layout logic (pure, tested): MIDI in to engine commands and pad lights out,
+  all driven by the profile's `controls`, `action`s and `feedback`.
+  `midi.rs` is the glue (midir, ALSA on Linux) on its own thread behind a
+  `Host` trait that the server's `App` implements; it looks every 2 s and
+  drops the controller when its port disappears.
+- `crates/controller-sim` is the on-screen controller, kept out of the app:
+  virtual MIDI ports named "<profile name> (on screen)" plus a plain HTML page
+  on 127.0.0.1:7710 (`--no-midi` for just the page; Playwright checks it in
+  CI). Virtual ports need Linux or macOS; MIDI can't be tested in the cloud
+  container (no /dev/snd/seq).
 - Faders use pickup: they take over only once they reach (or cross) the value
   they control, and lose it when something else changes that value.
 - Light faders and color pads send `SetLive`, so a GO clears them like any

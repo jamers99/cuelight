@@ -11,11 +11,11 @@ path = "src/main.rs"
 
 [dependencies]
 axum = { version = "0.8", features = ["ws"] }
+controllers = { path = "../controllers" }
 dmx-output = { path = "../dmx-output" }
 engine = { path = "../engine" }
 getrandom = "0.3"
 if-addrs = "0.16.0"
-midir = "0.10"
 qrcode = { version = "0.15.0", default-features = false, features = ["svg"] }
 serde = { workspace = true }
 serde_json = { workspace = true }

@@ -116,6 +116,12 @@ export interface Meta {
   remote: RemoteMeta;
   /** The controller plugged in, like "APC mini mk2". */
   controller: string | null;
+  /** What its pads and faders do (or the first known controller's). */
+  controller_help: { label: string; text: string }[];
+  /** The controllers the app knows, from its profile files. */
+  controllers: string[];
+  /** Profile files in the controllers folder that couldn't be read. */
+  controller_problems: string[];
 }
 
 export interface Activity {

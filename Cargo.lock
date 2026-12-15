@@ -569,6 +569,30 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "be95d4a884358a21a199689323c29e9256b4a1b315e22f183d155422041d3a9a"
 
 [[package]]
+name = "controller-sim"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "controllers",
+ "futures-util",
+ "midir",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tokio-tungstenite 0.30.0",
+]
+
+[[package]]
+name = "controllers"
+version = "0.1.0"
+dependencies = [
+ "engine",
+ "midir",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "cookie"
 version = "0.18.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -902,6 +926,8 @@ dependencies = [
 name = "dmx-output"
 version = "0.1.0"
 dependencies = [
+ "serde",
+ "serde_json",
  "serialport",
 ]
 
@@ -3140,12 +3166,12 @@ name = "server"
 version = "0.1.0"
 dependencies = [
  "axum",
+ "controllers",
  "dmx-output",
  "engine",
  "futures-util",
  "getrandom 0.3.4",
  "if-addrs",
- "midir",
  "qrcode",
  "serde",
  "serde_json",

@@ -7,9 +7,7 @@
 
 mod access;
 mod agents;
-pub mod apc;
 pub mod cli;
-mod controller;
 pub mod output;
 mod remote;
 mod showmode;
@@ -33,7 +31,7 @@ use tokio::sync::{oneshot, watch};
 use tower_http::services::{ServeDir, ServeFile};
 
 use access::Access;
-use output::{Output, OutputKind, OutputStatus};
+use output::{Output, OutputKind, OutputStatus, Simulator};
 pub use remote::Via;
 use showmode::Inhibitor;
 
@@ -131,11 +129,18 @@ pub struct Meta {
     pub remote: access::RemoteMeta,
     /// The controller plugged in, like "APC mini mk2".
     pub controller: Option<String>,
+    /// What its pads and faders do (or the first known controller's, when
+    /// none is plugged in).
+    pub controller_help: Vec<controllers::Help>,
+    /// The controllers the app knows, from the bundled and your own profiles.
+    pub controllers: Vec<String>,
+    /// Profile files in the controllers folder that couldn't be read.
+    pub controller_problems: Vec<String>,
 }
 
 pub(crate) struct Inner {
     pub session: Session,
-    pub output: Output,
+    pub output: Box<dyn Output>,
     pub enttec_port: Option<PathBuf>,
     pub show_path: PathBuf,
     pub dirty: bool,
@@ -167,7 +172,10 @@ pub(crate) struct App {
     pub ui_dir: Option<PathBuf>,
     pub lan_addrs: Option<Vec<std::net::IpAddr>>,
     /// The controller plugged in, if any.
-    pub controller: Mutex<Option<String>>,
+    pub controller: Mutex<Option<controllers::Profile>>,
+    /// The controller profiles the app knows.
+    pub profiles: Vec<controllers::Profile>,
+    pub profile_problems: Vec<String>,
     /// Set when the server stops, so background threads finish.
     pub closed: AtomicBool,
 }
@@ -234,6 +242,11 @@ impl App {
     /// don't get the agent token or the join code.
     pub fn meta(&self, inner: &Inner, local: bool) -> Meta {
         let access = self.access();
+        let connected = self
+            .controller
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone();
         Meta {
             agents: access.agents_meta(self.port, local),
             remote: access.remote_meta(local, self.port),
@@ -250,11 +263,14 @@ impl App {
             last_save_error: inner.last_save_error.clone(),
             resumed: inner.resumed.clone(),
             shows: self.list_shows(),
-            controller: self
-                .controller
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .clone(),
+            controller: connected.as_ref().map(|p| p.name.clone()),
+            controller_help: connected
+                .as_ref()
+                .or(self.profiles.first())
+                .map(|p| p.help.clone())
+                .unwrap_or_default(),
+            controllers: self.profiles.iter().map(|p| p.name.clone()).collect(),
+            controller_problems: self.profile_problems.clone(),
         }
     }
 
@@ -433,10 +449,15 @@ pub async fn start(config: Config) -> std::io::Result<Running> {
     }
 
     let settings_probe = Access::default();
+    let (profiles, profile_problems) =
+        controllers::Profile::load(&config.data_dir.join("controllers"));
+    for problem in &profile_problems {
+        eprintln!("Controller profile left out: {problem}");
+    }
     let dirs_probe = App {
         inner: Mutex::new(Inner {
             session: Session::new(Show::empty(""), Library::default()),
-            output: Output::Sim,
+            output: Box::new(Simulator),
             enttec_port: None,
             show_path: PathBuf::new(),
             dirty: false,
@@ -459,6 +480,8 @@ pub async fn start(config: Config) -> std::io::Result<Running> {
         ui_dir: config.ui_dir.clone(),
         lan_addrs: config.lan_addrs.clone(),
         controller: Mutex::new(None),
+        profiles,
+        profile_problems,
         closed: AtomicBool::new(false),
     };
     {
@@ -501,12 +524,12 @@ pub async fn start(config: Config) -> std::io::Result<Running> {
             .output
             .or_else(|| dirs_probe.last_output())
             .unwrap_or(OutputKind::Sim);
-        inner.output = Output::open(kind, config.enttec_port.clone());
+        inner.output = output::open(kind, config.enttec_port.clone());
         inner.enttec_port = config.enttec_port.clone();
     }
     let app = Arc::new(dirs_probe);
     if config.controller {
-        controller::spawn(&app);
+        controllers::midi::spawn(&app, app.profiles.clone());
     }
     {
         let mut inner = app.lock();
@@ -703,5 +726,27 @@ async fn autosave_loop(app: Arc<App>) {
                 app.bump();
             }
         }
+    }
+}
+
+impl controllers::midi::Host for App {
+    fn view(&self) -> controllers::View {
+        let inner = self.lock();
+        controllers::View::read(&inner.session, self.now())
+    }
+
+    fn run(&self, cmd: Command) {
+        // A press that doesn't apply (like a cue that was just deleted) is
+        // simply ignored.
+        let _ = self.apply(cmd);
+    }
+
+    fn connected(&self, profile: Option<&controllers::Profile>) {
+        *self.controller.lock().unwrap_or_else(|e| e.into_inner()) = profile.cloned();
+        self.bump();
+    }
+
+    fn closed(&self) -> bool {
+        self.closed.load(Ordering::Relaxed)
     }
 }

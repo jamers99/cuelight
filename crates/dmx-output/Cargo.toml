@@ -1,9 +1,13 @@
 [package]
 name = "dmx-output"
-description = "Sends DMX to an ENTTEC DMX USB Pro, or to a fake port in tests."
+description = "The places DMX can go: the simulator or an ENTTEC DMX USB Pro (or a fake port in tests)."
 edition.workspace = true
 version.workspace = true
 publish.workspace = true
 
 [dependencies]
+serde.workspace = true
 serialport.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true

@@ -16,7 +16,7 @@ use serde::Deserialize;
 
 use axum::Extension;
 
-use crate::output::{Output, OutputKind};
+use crate::output::{open as open_output, OutputKind, Simulator};
 use crate::remote::{self, Via};
 use crate::showmode::Inhibitor;
 use crate::{App, AppState};
@@ -285,9 +285,9 @@ fn server_command(app: &Arc<App>, cmd: ServerCommand) -> Result<(), String> {
         ServerCommand::SetOutput { output } => {
             if inner.output.kind() != output {
                 // Drop the old one first so the ENTTEC port is free.
-                inner.output = Output::Sim;
+                inner.output = Box::new(Simulator);
                 let port = inner.enttec_port.clone();
-                inner.output = Output::open(output, port);
+                inner.output = open_output(output, port);
             }
             app.remember_output(output);
             Ok(())

@@ -1,0 +1,209 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no" />
+<title>Controller (on screen)</title>
+<style>
+  :root {
+    color-scheme: dark;
+    --bg: #111316;
+    --body: #1c1f24;
+    --edge: #2c3038;
+    --text: #d8dce3;
+    --muted: #8a919c;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    min-height: 100vh;
+    background: var(--bg);
+    color: var(--text);
+    font: 14px/1.4 system-ui, sans-serif;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 12px;
+    padding: 16px;
+    touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+  header { text-align: center; }
+  h1 { font-size: 16px; font-weight: 600; margin: 0; }
+  #status { color: var(--muted); font-size: 12px; margin-top: 2px; }
+  #status.off { color: #e5a03c; }
+  #device {
+    background: var(--body);
+    border: 1px solid var(--edge);
+    border-radius: 14px;
+    padding: 16px;
+    display: grid;
+    gap: 8px;
+    width: min(100%, 560px);
+  }
+  .pad, .button {
+    border: 1px solid var(--edge);
+    background: #26292f;
+    border-radius: 6px;
+    padding: 0;
+    cursor: pointer;
+    position: relative;
+  }
+  .pad { aspect-ratio: 1; }
+  .button {
+    aspect-ratio: 2.2;
+    align-self: center;
+    border-radius: 4px;
+    font-size: 9px;
+    color: var(--muted);
+    overflow: hidden;
+  }
+  .pad.lit, .button.lit { box-shadow: 0 0 10px -2px var(--glow); }
+  .pad:active, .pad.down, .button.down { transform: scale(0.94); }
+  .pad .light { position: absolute; inset: 0; border-radius: 5px; background: var(--color); opacity: var(--level); }
+  .pad.pulse .light { animation: pulse var(--speed) ease-in-out infinite; }
+  .pad.blink .light { animation: blink var(--speed) steps(1) infinite; }
+  @keyframes pulse { 50% { opacity: 0.1; } }
+  @keyframes blink { 50% { opacity: 0; } }
+  .fader {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+    padding-top: 6px;
+  }
+  .fader input {
+    writing-mode: vertical-lr;
+    direction: rtl;
+    height: 130px;
+    width: 28px;
+    accent-color: #c9ced6;
+  }
+  .fader span { font-size: 10px; color: var(--muted); }
+  footer { color: var(--muted); font-size: 12px; max-width: 560px; text-align: center; }
+</style>
+</head>
+<body>
+<header>
+  <h1 id="name">Controller</h1>
+  <div id="status">Connecting…</div>
+</header>
+<div id="device"></div>
+<footer>Pads and buttons press while held. The lights show what the lighting app sends back, just like the real controller.</footer>
+<script>
+(async () => {
+  const profile = await (await fetch('/profile')).json();
+  document.getElementById('name').textContent = profile.name + ' (on screen)';
+  document.title = profile.name + ' (on screen)';
+  const device = document.getElementById('device');
+  const status = document.getElementById('status');
+  const cols = Math.max(...profile.controls.map((c) => c.at[0])) + 1;
+  const rows = Math.max(...profile.controls.map((c) => c.at[1])) + 1;
+  device.style.gridTemplateColumns = `repeat(${cols}, 1fr)`;
+  device.style.gridTemplateRows = `repeat(${rows}, auto)`;
+
+  let socket = null;
+  const send = (msg) => socket && socket.readyState === 1 && socket.send(JSON.stringify(msg));
+  const byNote = new Map();
+
+  for (const c of profile.controls) {
+    let el;
+    if (c.kind === 'fader') {
+      el = document.createElement('label');
+      el.className = 'fader';
+      const input = document.createElement('input');
+      input.type = 'range';
+      input.min = 0;
+      input.max = 127;
+      input.value = 0;
+      input.setAttribute('aria-label', c.name);
+      input.addEventListener('input', () => send({ type: 'fader', cc: c.cc, value: Number(input.value) }));
+      const label = document.createElement('span');
+      label.textContent = c.name.replace(' fader', '').replace('Fader ', '');
+      el.append(input, label);
+    } else {
+      el = document.createElement('button');
+      el.className = c.kind;
+      el.title = c.name;
+      el.setAttribute('aria-label', c.name);
+      el.dataset.note = c.note;
+      if (c.kind === 'pad') {
+        const light = document.createElement('div');
+        light.className = 'light';
+        el.append(light);
+      } else if (c.action === 'shift') {
+        el.textContent = 'Shift';
+      }
+      let held = false;
+      const down = (e) => {
+        e.preventDefault();
+        if (held) return;
+        held = true;
+        el.classList.add('down');
+        send({ type: 'press', note: c.note });
+      };
+      const up = () => {
+        if (!held) return;
+        held = false;
+        el.classList.remove('down');
+        send({ type: 'release', note: c.note });
+      };
+      el.addEventListener('pointerdown', down);
+      el.addEventListener('pointerup', up);
+      el.addEventListener('pointerleave', up);
+      el.addEventListener('pointercancel', up);
+      byNote.set(c.note, { el, control: c });
+    }
+    el.style.gridColumn = c.at[0] + 1;
+    el.style.gridRow = c.at[1] + 1;
+    device.append(el);
+  }
+
+  // How a MIDI channel lights a pad: "25%", "pulse 4" or "blink 8".
+  const look = (ch) => {
+    const text = (profile.channel_looks || [])[ch] || '100%';
+    const [kind, rate] = text.split(' ');
+    if (kind === 'pulse' || kind === 'blink') return { kind, level: 1, speed: 8 / Number(rate || 4) + 's' };
+    return { kind: 'steady', level: parseFloat(kind) / 100 || 1 };
+  };
+
+  const show = (leds) => {
+    for (const [note, { el, control }] of byNote) {
+      const [ch, vel] = leds[note] || [0, 0];
+      el.classList.remove('lit', 'pulse', 'blink');
+      if (control.kind === 'pad') {
+        const color = (profile.palette || {})[vel] || (vel ? '#ffffff' : '#000000');
+        const l = look(ch);
+        el.style.setProperty('--color', color);
+        el.style.setProperty('--glow', color);
+        el.style.setProperty('--level', vel ? l.level : 0);
+        el.style.setProperty('--speed', l.speed || '1s');
+        if (vel) el.classList.add('lit', l.kind === 'steady' ? 'lit' : l.kind);
+      } else {
+        const color = control.led || '#ffffff';
+        el.style.background = vel ? color : '';
+        el.style.setProperty('--glow', color);
+        if (vel) el.classList.add('lit');
+      }
+    }
+  };
+
+  const connect = () => {
+    socket = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`);
+    socket.onopen = () => {
+      status.textContent = 'Running';
+      status.className = '';
+    };
+    socket.onmessage = (e) => show(JSON.parse(e.data).leds || {});
+    socket.onclose = () => {
+      status.textContent = 'Not connected. Trying again…';
+      status.className = 'off';
+      setTimeout(connect, 1000);
+    };
+  };
+  connect();
+})();
+</script>
+</body>
+</html>

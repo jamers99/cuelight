@@ -180,22 +180,30 @@
         {#if conn.meta.controller}
           <p class="small"><span class="dot"></span>{conn.meta.controller} connected</p>
         {:else}
-          <p class="muted small">Plug in an APC mini mk2 to run the show from its pads and faders.</p>
-        {/if}
-        <details>
-          <summary class="small">What the pads and faders do</summary>
-          <ul class="small">
-            <li><strong>Top 6 rows:</strong> cues 1 to 48. Green is the live cue, bright white is next.</li>
-            <li><strong>Row 7:</strong> colors for the lights picked with the buttons under the faders.</li>
-            <li><strong>Bottom row:</strong> Back, Back, Clear live, blank, Blackout, GO, GO, GO.</li>
-            <li><strong>Faders 1 to 8:</strong> lights 1 to 8. <strong>Fader 9:</strong> master.</li>
-            <li><strong>Right buttons 1 and 2:</strong> the previous and next 48 cues.</li>
-          </ul>
           <p class="muted small">
-            A fader only takes over once it reaches the level it controls, so touching one never makes a light
-            jump. Shift and any button under the faders clears the picked lights.
+            Plug in {conn.meta.controllers.length === 1 ? `an ${conn.meta.controllers[0]}` : 'a controller'} to run the
+            show from its pads and faders.
           </p>
-        </details>
+        {/if}
+        {#if conn.meta.controller_help.length}
+          <details>
+            <summary class="small">What the pads and faders do</summary>
+            <ul class="small">
+              {#each conn.meta.controller_help as h}
+                <li><strong>{h.label}:</strong> {h.text}</li>
+              {/each}
+            </ul>
+            <p class="muted small">
+              A fader only takes over once it reaches the level it controls, so touching one never makes a light jump.
+            </p>
+          </details>
+        {/if}
+        {#if conn.meta.controllers.length > 1}
+          <p class="muted small">Known controllers: {conn.meta.controllers.join(', ')}.</p>
+        {/if}
+        {#each conn.meta.controller_problems as problem}
+          <p class="warn small">Controller profile left out: {problem}</p>
+        {/each}
       </section>
     {/if}
   </aside>
