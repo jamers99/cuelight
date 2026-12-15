@@ -297,6 +297,29 @@ async fn agents_set_up_a_show_over_mcp() {
         .await;
     assert!(err && msg.contains("modes are"), "{msg}");
 
+    // Aim one beam; giving only beam_x keeps the default depth.
+    let (msg, err) = mcp
+        .tool("update_light", json!({"id": "q12-ll", "beam_x": 0.5}))
+        .await;
+    assert!(!err, "{msg}");
+    let st = state_where(&mut ws, |v| {
+        v["state"]["show"]["lights"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|l| l["id"] == "q12-ll" && !l["beam"].is_null())
+    })
+    .await;
+    let l = st["state"]["show"]["lights"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|l| l["id"] == "q12-ll")
+        .unwrap()
+        .clone();
+    assert_eq!(l["beam"]["x"], 0.5);
+    assert!(l["beam"]["y"].as_f64().unwrap() > 0.2);
+
     // Build two cues.
     let (msg, err) = mcp
         .tool(

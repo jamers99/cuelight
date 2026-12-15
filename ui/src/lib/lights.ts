@@ -1,5 +1,5 @@
 // Small helpers about the patched lights, shared by the screens.
-import type { Light, LightInfo } from './types';
+import type { Light, LightInfo, Spot } from './types';
 
 export type Info = Record<string, LightInfo>;
 
@@ -47,4 +47,13 @@ export function quickPicks(lights: Light[], info: Info): { name: string; ids: st
     });
   }
   return picks;
+}
+
+/**
+ * Where a light's beam lands on the stage drawing: its saved spot, or a little
+ * upstage of the light and pulled toward center. Same default as the engine's
+ * `Light::beam_spot`.
+ */
+export function beamSpot(l: Light): Spot {
+  return l.beam ?? { x: l.x + (0.5 - l.x) * 0.12, y: Math.max(0.297, l.y - 0.378) };
 }

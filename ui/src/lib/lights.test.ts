@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { channelRange, ownerOf, quickPicks } from './lights';
+import { beamSpot, channelRange, ownerOf, quickPicks } from './lights';
 import type { Light, LightInfo } from './types';
 
 const fx = { manufacturer: 'm', model: 'x', mode: 'y' };
@@ -59,5 +59,14 @@ describe('lights', () => {
   it('leaves out color picks when every light is the same', () => {
     const allColor = { ...info, c: { ...info.c, has_color: true } };
     expect(quickPicks(lights, allColor).map((p) => p.name)).toEqual(['All', 'Left', 'Right']);
+  });
+
+  it('aims the beam a little upstage unless it has a spot', () => {
+    const a = lights[0];
+    const d = beamSpot(a);
+    expect(d.x).toBeCloseTo(0.236);
+    expect(d.y).toBeCloseTo(0.297);
+    expect(beamSpot({ ...a, y: 0.9 }).y).toBeCloseTo(0.522);
+    expect(beamSpot({ ...a, beam: { x: 0.8, y: 0.1 } })).toEqual({ x: 0.8, y: 0.1 });
   });
 });

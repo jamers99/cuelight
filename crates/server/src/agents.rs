@@ -239,7 +239,7 @@ fn tools() -> Vec<Value> {
         ),
         tool(
             "update_light",
-            "Change a patched light: name, DMX address, mode, group (empty string clears it) or spot on the stage drawing.",
+            "Change a patched light: name, DMX address, mode, group (empty string clears it), spot on the stage drawing, or where its beam lands on the stage drawing.",
             obj(
                 json!({
                     "id": { "type": "string" },
@@ -249,6 +249,9 @@ fn tools() -> Vec<Value> {
                     "group": { "type": "string" },
                     "x": pos("0 audience left to 1 audience right."),
                     "y": pos("0 back to 1 front edge."),
+                    "beam_x": pos("Where the beam lands, 0 audience left to 1 audience right."),
+                    "beam_y": pos("Where the beam lands, 0 back to 1 front edge."),
+                    "reset_beam": { "type": "boolean", "description": "Put the beam back to its default spot just upstage of the light." },
                 }),
                 &["id"],
             ),
@@ -584,6 +587,26 @@ fn run_tool(app: &Arc<App>, name: &str, args: &Value) -> Result<String, String> 
                 group: s(args, "group").map(str::to_string),
                 x: f(args, "x"),
                 y: f(args, "y"),
+                beam: match (f(args, "beam_x"), f(args, "beam_y")) {
+                    (None, None) => None,
+                    (bx, by) => {
+                        let inner = app.lock();
+                        let l = inner
+                            .session
+                            .show
+                            .light(&id)
+                            .ok_or_else(|| format!("there's no light \"{id}\""))?;
+                        let now = l.beam_spot();
+                        Some(engine::Spot {
+                            x: bx.unwrap_or(now.x),
+                            y: by.unwrap_or(now.y),
+                        })
+                    }
+                },
+                reset_beam: args
+                    .get("reset_beam")
+                    .and_then(|v| v.as_bool())
+                    .unwrap_or(false),
             })?;
             let inner = app.lock();
             let name = inner

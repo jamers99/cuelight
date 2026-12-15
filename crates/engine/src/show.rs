@@ -81,6 +81,29 @@ pub struct Light {
     /// A name for picking lights together, like "Left stand".
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub group: Option<String>,
+    /// Where the beam lands on the stage drawing, in the same 0 to 1 units as
+    /// `x` and `y`. None draws it a little upstage of the light.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub beam: Option<Spot>,
+}
+
+impl Light {
+    /// Where the beam lands: the saved spot, or by default a little upstage
+    /// of the light and pulled toward center. The screens draw the same
+    /// default (`ui/src/lib/lights.ts`).
+    pub fn beam_spot(&self) -> Spot {
+        self.beam.unwrap_or(Spot {
+            x: self.x + (0.5 - self.x) * 0.12,
+            y: (self.y - 0.378).max(0.297),
+        })
+    }
+}
+
+/// A point on the stage drawing, 0 to 1 across and 0 (back) to 1 (front).
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct Spot {
+    pub x: f32,
+    pub y: f32,
 }
 
 pub type SceneId = u32;
@@ -167,6 +190,7 @@ impl Show {
             x,
             y: 0.9,
             group: Some(if x < 0.5 { "Left stand" } else { "Right stand" }.into()),
+            beam: None,
         };
         let mut show = Show::empty(name);
         show.lights = vec![

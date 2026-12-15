@@ -25,6 +25,13 @@ export interface Light {
   x: number;
   y: number;
   group?: string;
+  /** Where the beam lands on the stage drawing; missing means the default spot. */
+  beam?: Spot;
+}
+
+export interface Spot {
+  x: number;
+  y: number;
 }
 
 /** What a light can do, worked out from its fixture file. */
@@ -212,6 +219,8 @@ export type Command =
       group?: string;
       x?: number;
       y?: number;
+      beam?: Spot;
+      reset_beam?: boolean;
     }
   | { type: 'remove_light'; id: string }
   | { type: 'set_agents'; on: boolean }

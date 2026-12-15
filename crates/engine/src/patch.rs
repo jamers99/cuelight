@@ -142,6 +142,7 @@ mod tests {
                 x: 0.5,
                 y: 0.5,
                 group: None,
+                beam: None,
             });
         }
         // 56 * 9 = 504, so 8 channels left.

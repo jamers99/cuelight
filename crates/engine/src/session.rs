@@ -10,7 +10,7 @@ use crate::fixture::{FixtureRef, Library, LightInfo};
 use crate::patch;
 use crate::playback::{cue_look, FadeStatus, Look, Playback};
 use crate::render::{render, simulate, SimLight, Universe};
-use crate::show::{Cue, CueId, Light, LightLevel, Rgb, Scene, Show};
+use crate::show::{Cue, CueId, Light, LightLevel, Rgb, Scene, Show, Spot};
 
 /// A second GO within this many seconds is ignored.
 pub const GO_DEBOUNCE: f64 = 0.25;
@@ -114,6 +114,12 @@ pub enum Command {
         x: Option<f32>,
         #[serde(default)]
         y: Option<f32>,
+        /// Where the beam lands on the stage drawing.
+        #[serde(default)]
+        beam: Option<Spot>,
+        /// Put the beam back where it's drawn by default.
+        #[serde(default)]
+        reset_beam: bool,
     },
     /// Unpatch a light and take it out of every scene.
     RemoveLight {
@@ -627,6 +633,7 @@ impl Session {
                         x: x.map(|v| v.clamp(0.0, 1.0)).unwrap_or(spread),
                         y: y.map(|v| v.clamp(0.0, 1.0)).unwrap_or(0.5),
                         group: group.clone(),
+                        beam: None,
                     });
                 }
                 self.undo.push(before);
@@ -645,6 +652,8 @@ impl Session {
                 group,
                 x,
                 y,
+                beam,
+                reset_beam,
             } => {
                 let Some(i) = self.show.lights.iter().position(|l| l.id == id) else {
                     return bad(format!("there's no light \"{id}\""));
@@ -674,6 +683,18 @@ impl Session {
                         }
                         *field = v.clamp(0.0, 1.0);
                     }
+                }
+                if reset_beam {
+                    light.beam = None;
+                }
+                if let Some(b) = beam {
+                    if !b.x.is_finite() || !b.y.is_finite() {
+                        return bad("beam spot must be a number");
+                    }
+                    light.beam = Some(Spot {
+                        x: b.x.clamp(0.0, 1.0),
+                        y: b.y.clamp(0.0, 1.0),
+                    });
                 }
                 let old = &self.show.lights[i];
                 if light.address != old.address || light.fixture != old.fixture {
@@ -1204,6 +1225,8 @@ mod tests {
                 group: Some("".into()),
                 x: Some(2.0),
                 y: None,
+                beam: None,
+                reset_beam: false,
             },
             0.0,
         )
@@ -1223,11 +1246,56 @@ mod tests {
                     group: None,
                     x: None,
                     y: None,
+                    beam: None,
+                    reset_beam: false,
                 },
                 0.0,
             )
             .unwrap_err();
         assert!(err.contains("overlap"), "{err}");
+    }
+
+    #[test]
+    fn beam_spot_is_set_clamped_undone_and_reset() {
+        let mut s = session();
+        let aim = |s: &mut Session, beam: Option<Spot>, reset_beam: bool| {
+            s.apply(
+                Command::UpdateLight {
+                    id: "q12-ll".into(),
+                    name: None,
+                    address: None,
+                    mode: None,
+                    group: None,
+                    x: None,
+                    y: None,
+                    beam,
+                    reset_beam,
+                },
+                0.0,
+            )
+        };
+        aim(&mut s, Some(Spot { x: 0.4, y: -1.0 }), false).unwrap();
+        assert_eq!(
+            s.show.light("q12-ll").unwrap().beam,
+            Some(Spot { x: 0.4, y: 0.0 })
+        );
+        assert!(aim(
+            &mut s,
+            Some(Spot {
+                x: f32::NAN,
+                y: 0.5
+            }),
+            false
+        )
+        .is_err());
+        s.apply(Command::Undo, 0.0).unwrap();
+        assert_eq!(s.show.light("q12-ll").unwrap().beam, None);
+        s.apply(Command::Redo, 0.0).unwrap();
+        aim(&mut s, None, true).unwrap();
+        assert_eq!(s.show.light("q12-ll").unwrap().beam, None);
+        // Old show files without a beam still load.
+        let json = serde_json::to_string(&s.show).unwrap();
+        assert!(!json.contains("beam"));
     }
 
     #[test]

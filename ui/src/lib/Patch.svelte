@@ -87,7 +87,7 @@
     };
   });
 
-  function update(fields: { name?: string; address?: number; mode?: string; group?: string }) {
+  function update(fields: { name?: string; address?: number; mode?: string; group?: string; reset_beam?: boolean }) {
     if (editing) conn.send({ type: 'update_light', id: editing.id, ...fields });
   }
 
@@ -119,7 +119,7 @@
   <div class="main">
     <section class="panel stage-wrap">
       <Stage mode="place" />
-      <p class="hint muted">Drag lights to where they hang. Click one to edit it.</p>
+      <p class="hint muted">Drag lights to where they hang, and drag the + to aim each beam. Click a light to edit it.</p>
     </section>
 
     <section class="panel list">
@@ -221,6 +221,12 @@
             </select>
           </label>
           <p class="muted small">Uses channels {channelRange(l, info)}. Set the light's own address to {l.address}.</p>
+          {#if l.beam}
+            <p class="muted small beam-row">
+              The beam is aimed by hand.
+              <button class="quiet small-btn" onclick={() => update({ reset_beam: true })}>Put it back</button>
+            </p>
+          {/if}
         {/key}
         <div class="row">
           <button class="danger" onclick={remove}><Icon name="trash" size={14} />Remove</button>
@@ -395,6 +401,16 @@
     display: grid;
     grid-template-columns: 1fr 1fr;
     gap: 10px;
+  }
+  .beam-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .small-btn {
+    padding: 4px 10px;
+    font-size: var(--fs-xs);
   }
   .row {
     display: flex;

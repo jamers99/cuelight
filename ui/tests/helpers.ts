@@ -22,6 +22,7 @@ export async function freshShow(page: Page, label: string) {
           ws.send(JSON.stringify({ type: 'new_show', name }));
           for (const l of msg.state.show.lights) {
             if (!CHURCH.includes(l.id)) ws.send(JSON.stringify({ type: 'remove_light', id: l.id }));
+            else if (l.beam) ws.send(JSON.stringify({ type: 'update_light', id: l.id, reset_beam: true }));
           }
           ws.send(JSON.stringify({ type: 'set_master', value: 1 }));
           ws.send(JSON.stringify({ type: 'set_blackout', on: false }));

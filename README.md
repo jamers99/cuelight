@@ -32,6 +32,8 @@ fixture library (about 1,700 lights) by maker or model, pick a mode, say how
 many, and add them. The app picks free channels, or you can give a start
 channel. It refuses lights that overlap or run past channel 512. Drag lights on
 the stage to place them, and give them a group so they can be picked together.
+Drag the + on each beam to aim where its light lands on the stage; double-click
+it, or press **Put it back**, for the default.
 
 ## Phones and tablets
 

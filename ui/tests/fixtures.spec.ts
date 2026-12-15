@@ -45,3 +45,24 @@ test('add lights from the library, readdress one, then remove them', async ({ pa
   }
   await expect(rows(page)).toHaveCount(6);
 });
+
+test('aim a beam by dragging its handle, then put it back', async ({ page }) => {
+  await page.getByRole('button', { name: 'Fixtures', exact: true }).click();
+  const handle = page.locator('[data-beam=q12-ll]');
+  const before = await handle.getAttribute('transform');
+  const box = (await handle.boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(box.x + 160, box.y + 40, { steps: 5 });
+  await page.mouse.up();
+
+  // The handle stays where it was dropped, and the light is picked for editing.
+  await expect(handle).not.toHaveAttribute('transform', before!);
+  const edit = page.getByRole('region', { name: 'Edit light' });
+  await expect(edit).toContainText('Left stand, left');
+  await expect(edit).toContainText('The beam is aimed by hand');
+
+  await edit.getByRole('button', { name: 'Put it back' }).click();
+  await expect(handle).toHaveAttribute('transform', before!);
+  await expect(edit).not.toContainText('aimed by hand');
+});

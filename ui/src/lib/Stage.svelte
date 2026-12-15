@@ -5,7 +5,7 @@
   // stays smooth in Tauri's WebKit.
   import { conn } from './connection.svelte';
   import { selection } from './selection.svelte';
-  import { hasColor, groupNames } from './lights';
+  import { beamSpot, hasColor, groupNames } from './lights';
   import type { Light, SimLight } from './types';
 
   // pick: click to pick lights. place: drag lights to move them (setup).
@@ -20,10 +20,18 @@
 
   const stateLights = $derived(conn.state?.show.lights ?? []);
   const info = $derived(conn.state?.info ?? {});
-  // While dragging, the light follows the pointer before the engine hears.
-  let dragging = $state<{ id: string; x: number; y: number; moved: boolean } | null>(null);
+  // While dragging a light or its beam, it follows the pointer before the
+  // engine hears.
+  type Drag = { id: string; what: 'light' | 'beam'; x: number; y: number; moved: boolean };
+  let dragging = $state<Drag | null>(null);
   const lights = $derived(
-    dragging ? stateLights.map((l) => (l.id === dragging!.id ? { ...l, x: dragging!.x, y: dragging!.y } : l)) : stateLights,
+    dragging
+      ? stateLights.map((l) => {
+          const d = dragging!;
+          if (l.id !== d.id) return l;
+          return d.what === 'light' ? { ...l, x: d.x, y: d.y } : { ...l, beam: { x: d.x, y: d.y } };
+        })
+      : stateLights,
   );
   let svgEl = $state<SVGSVGElement | null>(null);
   const sims = $derived(new Map((conn.frame?.lights ?? []).map((s) => [s.id, s])));
@@ -37,36 +45,53 @@
     return { x: l.x * W, y: FLOOR_TOP + l.y * (FLOOR_BOTTOM - FLOOR_TOP) + 50 };
   }
 
+  // Where the pool of light sits on the floor.
+  function beamPos(l: Light) {
+    const b = beamSpot(l);
+    return { x: b.x * W, y: FLOOR_TOP + b.y * (FLOOR_BOTTOM - FLOOR_TOP) };
+  }
+
   const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
 
-  function toStage(e: PointerEvent) {
+  function toStage(e: PointerEvent, what: Drag['what']) {
     const m = svgEl?.getScreenCTM();
     if (!svgEl || !m) return null;
     const pt = new DOMPoint(e.clientX, e.clientY).matrixTransform(m.inverse());
+    // A light's circle sits 50 below its spot; a beam's spot is the pool itself.
+    const lift = what === 'light' ? 50 : 0;
     return {
       x: clamp(pt.x / W, 0.03, 0.97),
-      y: clamp((pt.y - 50 - FLOOR_TOP) / (FLOOR_BOTTOM - FLOOR_TOP), 0, 1),
+      y: clamp((pt.y - lift - FLOOR_TOP) / (FLOOR_BOTTOM - FLOOR_TOP), 0, 1),
     };
   }
 
-  function down(e: PointerEvent, l: Light) {
+  function down(e: PointerEvent, l: Light, what: Drag['what'] = 'light') {
     if (mode !== 'place' || e.button !== 0) return;
+    e.stopPropagation();
     (e.currentTarget as Element).setPointerCapture(e.pointerId);
-    dragging = { id: l.id, x: l.x, y: l.y, moved: false };
+    const start = what === 'light' ? { x: l.x, y: l.y } : beamSpot(l);
+    if (what === 'beam') selection.set([l.id]);
+    dragging = { id: l.id, what, ...start, moved: false };
   }
 
   function move(e: PointerEvent) {
     if (!dragging) return;
-    const p = toStage(e);
+    const p = toStage(e, dragging.what);
     if (p) dragging = { ...dragging, ...p, moved: true };
   }
+
+  const round = (v: number) => Math.round(v * 1000) / 1000;
 
   function up() {
     const d = dragging;
     dragging = null;
-    if (d?.moved) {
-      conn.send({ type: 'update_light', id: d.id, x: Math.round(d.x * 1000) / 1000, y: Math.round(d.y * 1000) / 1000 });
-    }
+    if (!d?.moved) return;
+    if (d.what === 'light') conn.send({ type: 'update_light', id: d.id, x: round(d.x), y: round(d.y) });
+    else conn.send({ type: 'update_light', id: d.id, beam: { x: round(d.x), y: round(d.y) } });
+  }
+
+  function resetBeam(l: Light) {
+    if (mode === 'place' && l.beam) conn.send({ type: 'update_light', id: l.id, reset_beam: true });
   }
 
   function rgb(s: SimLight) {
@@ -109,14 +134,14 @@
   <text x={W / 2} y={FLOOR_TOP + 24} class="label upstage">Back of stage</text>
   <text x={W / 2} y={H - 8} class="label">Audience</text>
 
-  <!-- Pools of light on the floor, aimed upstage from each light -->
+  <!-- Pools of light on the floor, where each beam lands -->
   <g style="mix-blend-mode: screen">
     {#each lights as l (l.id)}
-      {@const p = pos(l)}
+      {@const b = beamPos(l)}
       {@const wide = !hasColor(l, info)}
       <ellipse
-        cx={p.x + (0.5 - l.x) * 120}
-        cy={Math.max(FLOOR_TOP + 110, p.y - 190)}
+        cx={b.x}
+        cy={b.y}
         rx={wide ? 150 : 95}
         ry={wide ? 150 : 120}
         fill="url(#pool-{l.id})"
@@ -124,6 +149,15 @@
       />
     {/each}
   </g>
+
+  <!-- In setup, a line from each light to where its beam lands -->
+  {#if mode === 'place'}
+    {#each lights as l (l.id)}
+      {@const p = pos(l)}
+      {@const b = beamPos(l)}
+      <line x1={p.x} y1={p.y} x2={b.x} y2={b.y} class="aim" class:selected={selection.has(l.id)} />
+    {/each}
+  {/if}
 
   <!-- Stands or bars, one per group -->
   {#each bars as group}
@@ -169,6 +203,36 @@
       <text y={68 + (parts.length - 1) * 16} class="addr">ch {l.address} · {Math.round(s.intensity * 100)}%</text>
     </g>
   {/each}
+
+  <!-- In setup, a handle on each beam to aim it -->
+  {#if mode === 'place'}
+    {#each lights as l (l.id)}
+      {@const b = beamPos(l)}
+      <g
+        class="beam-handle"
+        class:selected={selection.has(l.id)}
+        class:set={!!l.beam}
+        class:dragging={dragging?.id === l.id && dragging.what === 'beam'}
+        data-beam={l.id}
+        transform="translate({b.x} {b.y})"
+        onpointerdown={(e) => down(e, l, 'beam')}
+        onpointermove={move}
+        onpointerup={up}
+        onpointercancel={() => (dragging = null)}
+        ondblclick={() => resetBeam(l)}
+        role="button"
+        tabindex="-1"
+        aria-label="Aim {l.name}"
+        onkeydown={() => {}}
+      >
+        <title>Drag to aim {l.name}{l.beam ? '. Double-click to put it back.' : ''}</title>
+        <circle r="18" class="hit" />
+        <circle r="11" class="ring" />
+        <line x1="-6" x2="6" y1="0" y2="0" />
+        <line x1="0" x2="0" y1="-6" y2="6" />
+      </g>
+    {/each}
+  {/if}
 </svg>
 
 <style>
@@ -205,6 +269,41 @@
   }
   .light.dragging {
     cursor: grabbing;
+  }
+  .aim {
+    stroke: #3a3f48;
+    stroke-width: 1.5;
+    stroke-dasharray: 4 6;
+  }
+  .aim.selected {
+    stroke: var(--accent);
+    opacity: 0.7;
+  }
+  .beam-handle {
+    cursor: grab;
+  }
+  .beam-handle.dragging {
+    cursor: grabbing;
+  }
+  .beam-handle .hit {
+    fill: transparent;
+  }
+  .beam-handle .ring {
+    fill: #0b0c0fcc;
+    stroke: #4a505a;
+    stroke-width: 1.5;
+  }
+  .beam-handle line {
+    stroke: var(--text-2);
+    stroke-width: 1.5;
+    stroke-linecap: round;
+  }
+  .beam-handle.selected .ring {
+    stroke: var(--accent);
+    stroke-width: 2;
+  }
+  .beam-handle.selected line {
+    stroke: var(--accent);
   }
   .ring {
     fill: #0b0c0f;
