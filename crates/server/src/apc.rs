@@ -410,10 +410,10 @@ impl Apc {
     pub fn leds(&self, view: &View) -> Leds {
         let mut leds = Leds::off();
         let page = self.page.min(Self::last_page(view));
-        for row in 0..CUE_ROWS {
-            for col in 0..8 {
+        for (row, pads) in leds.pads.iter_mut().take(CUE_ROWS).enumerate() {
+            for (col, pad) in pads.iter_mut().enumerate() {
                 let index = page * CUES_PER_PAGE + row * 8 + col;
-                leds.pads[row][col] = if index >= view.cues {
+                *pad = if index >= view.cues {
                     (0, palette::OFF)
                 } else if view.current == Some(index) {
                     (look::FULL, palette::GREEN)
