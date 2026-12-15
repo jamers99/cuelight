@@ -74,6 +74,9 @@ pub struct Access {
     pub devices: BTreeSet<String>,
     pub listeners: Vec<LanListener>,
     pub remote_problem: Option<String>,
+    /// A request came in on a network listener since the remote was turned on.
+    /// If it stays false, a firewall is the usual reason.
+    pub reached: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -99,6 +102,10 @@ pub struct RemoteMeta {
     pub devices: usize,
     pub problem: Option<String>,
     pub locked_out: bool,
+    /// Anything has reached the network listeners since the remote was turned on.
+    pub reached: bool,
+    /// How to let phones through this computer's firewall. Laptop only.
+    pub firewall: Option<crate::remote::FirewallHelp>,
 }
 
 impl Access {
@@ -160,7 +167,7 @@ impl Access {
         }
     }
 
-    pub fn remote_meta(&self, local: bool) -> RemoteMeta {
+    pub fn remote_meta(&self, local: bool, port: u16) -> RemoteMeta {
         RemoteMeta {
             on: self.remote_on,
             urls: self
@@ -172,6 +179,8 @@ impl Access {
             devices: self.devices.len(),
             problem: self.remote_problem.clone(),
             locked_out: self.join_failures >= JOIN_TRIES,
+            reached: self.reached,
+            firewall: local.then(|| crate::remote::firewall_help(port)),
         }
     }
 
@@ -230,8 +239,10 @@ mod tests {
     fn remote_meta_hides_the_code_from_remotes() {
         let mut a = Access::load(&Default::default());
         a.remote_on = true;
-        assert!(a.remote_meta(true).join_code.is_some());
-        assert!(a.remote_meta(false).join_code.is_none());
+        assert!(a.remote_meta(true, 7700).join_code.is_some());
+        assert!(a.remote_meta(false, 7700).join_code.is_none());
+        assert!(a.remote_meta(true, 7700).firewall.is_some());
+        assert!(a.remote_meta(false, 7700).firewall.is_none());
         assert!(a.agents_meta(7700, false).token.is_none());
         assert!(a
             .agents_meta(7700, true)

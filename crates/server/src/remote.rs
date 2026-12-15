@@ -6,13 +6,15 @@
 //! code (typed, or carried in the QR code), which gives it a cookie.
 
 use std::net::{IpAddr, SocketAddr};
-use std::sync::Arc;
+use std::path::Path;
+use std::sync::{Arc, OnceLock};
 
-use axum::extract::State as AxState;
+use axum::extract::{Request, State as AxState};
 use axum::http::{header, HeaderMap, StatusCode};
+use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 use axum::{Extension, Json};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use tokio::sync::oneshot;
 
 use crate::access::{same_secret, LanListener, JOIN_TRIES};
@@ -50,18 +52,62 @@ fn rank(ip: &IpAddr) -> u8 {
     }
 }
 
+/// Container, VM and VPN interfaces: a phone on the Wi-Fi can't reach these
+/// addresses, so they'd only clutter the join address (Docker's 172.17.0.1).
+/// Names as Linux, macOS and Windows (friendly names) give them.
+fn virtual_interface(name: &str) -> bool {
+    let n = name.to_ascii_lowercase();
+    const PREFIXES: &[&str] = &[
+        "docker",
+        "br-",
+        "veth",
+        "virbr",
+        "vmnet",
+        "vboxnet",
+        "waydroid",
+        "lxcbr",
+        "lxdbr",
+        "podman",
+        "cni",
+        "flannel",
+        "tun",
+        "tap",
+        "wg",
+        "tailscale",
+        "zt",
+        "utun",
+        "awdl",
+        "llw",
+        "bridge",
+        "anpi",
+    ];
+    const CONTAINS: &[&str] = &["vethernet", "virtualbox", "vmware", "hyper-v", "wsl"];
+    PREFIXES.iter().any(|p| n.starts_with(p)) || CONTAINS.iter().any(|c| n.contains(c))
+}
+
 /// The addresses to listen on for phones, best first.
 pub fn lan_addresses(app: &App) -> Vec<IpAddr> {
     if let Some(list) = &app.lan_addrs {
         return list.clone();
     }
-    let mut ips: Vec<IpAddr> = if_addrs::get_if_addrs()
+    let all: Vec<(String, IpAddr)> = if_addrs::get_if_addrs()
         .unwrap_or_default()
         .into_iter()
         .filter(|i| !i.is_loopback())
-        .map(|i| i.ip())
-        .filter(private)
+        .map(|i| (i.name.clone(), i.ip()))
+        .filter(|(_, ip)| private(ip))
         .collect();
+    // Skip virtual interfaces, unless they're all there is.
+    let real: Vec<IpAddr> = all
+        .iter()
+        .filter(|(name, _)| !virtual_interface(name))
+        .map(|(_, ip)| *ip)
+        .collect();
+    let mut ips = if real.is_empty() {
+        all.into_iter().map(|(_, ip)| ip).collect()
+    } else {
+        real
+    };
     ips.sort_by_key(rank);
     ips.dedup();
     ips
@@ -135,6 +181,7 @@ pub fn set_remote(app: &Arc<App>, on: bool) -> Result<(), String> {
         let mut access = app.access();
         access.remote_on = on;
         access.join_failures = 0;
+        access.reached = false;
         if on {
             access.join_code = crate::access::random_code();
         }
@@ -200,6 +247,74 @@ fn host_ok(via: Via, headers: &HeaderMap, port: u16) -> bool {
         }
         Via::Lan(addr) => host == addr.to_string(),
     }
+}
+
+/// Note that something on the network got through to a phone listener. Until
+/// that happens the laptop's screen can suggest the firewall is in the way:
+/// the laptop can't test that itself, because its own requests to its network
+/// address never pass through the firewall.
+pub(crate) async fn mark_reached(AxState(app): AppState, req: Request, next: Next) -> Response {
+    let first = !std::mem::replace(&mut app.access().reached, true);
+    if first {
+        app.bump();
+    }
+    next.run(req).await
+}
+
+/// How to let phones through the firewall on this computer, for the Connect
+/// panel. The screens hold the words; this says which steps apply.
+#[derive(Debug, Clone, Serialize)]
+pub struct FirewallHelp {
+    /// "linux", "windows", "macos" or another `std::env::consts::OS`.
+    pub os: &'static str,
+    /// On Linux: "ufw" or "firewalld", when one is found.
+    pub tool: Option<&'static str>,
+    /// A command to open the port, when there's one to give.
+    pub command: Option<String>,
+}
+
+pub fn firewall_help(port: u16) -> FirewallHelp {
+    let os = std::env::consts::OS;
+    let tool = if os == "linux" {
+        linux_firewall()
+    } else {
+        None
+    };
+    let command = match (os, tool) {
+        (_, Some("ufw")) => Some(format!("sudo ufw allow {port}/tcp")),
+        (_, Some("firewalld")) => Some(format!(
+            "sudo firewall-cmd --permanent --add-port={port}/tcp && sudo firewall-cmd --reload"
+        )),
+        ("windows", _) => Some(format!(
+            "netsh advfirewall firewall add rule name=\"Lights\" dir=in action=allow protocol=TCP localport={port} profile=private"
+        )),
+        _ => None,
+    };
+    FirewallHelp { os, tool, command }
+}
+
+/// Which Linux firewall is in charge, from files anyone can read (asking the
+/// tools themselves needs root). Looked up once.
+fn linux_firewall() -> Option<&'static str> {
+    static FOUND: OnceLock<Option<&'static str>> = OnceLock::new();
+    *FOUND.get_or_init(|| {
+        let has = |names: &[&str]| {
+            ["/usr/sbin", "/usr/bin", "/sbin", "/bin"]
+                .iter()
+                .any(|d| names.iter().any(|n| Path::new(d).join(n).exists()))
+        };
+        let ufw_on = std::fs::read_to_string("/etc/ufw/ufw.conf")
+            .is_ok_and(|c| c.lines().any(|l| l.trim() == "ENABLED=yes"));
+        if ufw_on {
+            Some("ufw")
+        } else if has(&["firewall-cmd"]) {
+            Some("firewalld")
+        } else if has(&["ufw"]) {
+            Some("ufw")
+        } else {
+            None
+        }
+    })
 }
 
 /// May this request control the lights?
@@ -335,6 +450,47 @@ pub(crate) async fn qr(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn skips_container_vm_and_vpn_interfaces() {
+        for name in [
+            "docker0",
+            "br-3f2a9c",
+            "veth12ab",
+            "virbr0",
+            "waydroid0",
+            "tailscale0",
+            "wg0",
+            "utun3",
+            "bridge100",
+            "vEthernet (WSL)",
+            "VirtualBox Host-Only Network",
+            "VMware Network Adapter VMnet8",
+        ] {
+            assert!(virtual_interface(name), "{name}");
+        }
+        for name in [
+            "wlp243s0",
+            "wlan0",
+            "eth0",
+            "enp0s31f6",
+            "en0",
+            "Wi-Fi",
+            "Ethernet",
+            "br0",
+        ] {
+            assert!(!virtual_interface(name), "{name}");
+        }
+    }
+
+    #[test]
+    fn firewall_commands_use_the_port() {
+        let help = firewall_help(7701);
+        assert_eq!(help.os, std::env::consts::OS);
+        if let Some(c) = &help.command {
+            assert!(c.contains("7701"), "{c}");
+        }
+    }
 
     #[test]
     fn reads_the_cookie() {

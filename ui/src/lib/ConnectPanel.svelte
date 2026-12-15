@@ -5,18 +5,34 @@
   import { dialogs } from './dialogs.svelte';
   import Icon from './Icon.svelte';
   import Toggle from './Toggle.svelte';
+  import { FIREWALL_HINT_AFTER_MS, firewallSteps, portOf } from './firewall';
 
   let { onclose }: { onclose: () => void } = $props();
 
   const remote = $derived(conn.meta?.remote);
   const agents = $derived(conn.meta?.agents);
   let copied = $state(false);
+  let firewallCopied = $state(false);
 
-  async function copy(text: string) {
+  // Nothing from the network a while after turning the remote on: the laptop
+  // can't see its own firewall, so suggest it.
+  let waited = $state(false);
+  const waiting = $derived(!!remote?.on && !remote.reached && !remote.devices);
+  $effect(() => {
+    if (!waiting) {
+      waited = false;
+      return;
+    }
+    const t = setTimeout(() => (waited = true), FIREWALL_HINT_AFTER_MS);
+    return () => clearTimeout(t);
+  });
+  const firewall = $derived(remote?.firewall ? firewallSteps(remote.firewall, portOf(remote.urls[0])) : null);
+
+  async function copy(text: string, done: (v: boolean) => void) {
     try {
       await navigator.clipboard.writeText(text);
-      copied = true;
-      setTimeout(() => (copied = false), 1500);
+      done(true);
+      setTimeout(() => done(false), 1500);
     } catch {
       conn.showError("Couldn't copy. Select the command and copy it yourself.");
     }
@@ -88,6 +104,34 @@
               <button class="quiet" onclick={forget}>Forget them</button>
             {/if}
           </div>
+          {#if waited && firewall}
+            <div class="note warn firewall" data-testid="firewall-hint">
+              <p><strong>Phone page staying blank?</strong> This computer's firewall is probably blocking it.</p>
+              <details>
+                <summary>How to fix</summary>
+                <ul>
+                  {#each firewall.steps as step}
+                    <li>{step}</li>
+                  {/each}
+                </ul>
+                {#if firewall.command}
+                  <p>{firewall.command.label}</p>
+                  <div class="command">
+                    <code>{firewall.command.text}</code>
+                    <button
+                      class="quiet icon"
+                      onclick={() => copy(firewall.command!.text, (v) => (firewallCopied = v))}
+                      aria-label="Copy"
+                      title="Copy"
+                    >
+                      {#if firewallCopied}<span class="small">Copied</span>{:else}<Icon name="copy" />{/if}
+                    </button>
+                  </div>
+                {/if}
+                <p>{firewall.also}</p>
+              </details>
+            </div>
+          {/if}
         {/if}
       </section>
     {/if}
@@ -106,7 +150,7 @@
           <p class="small">Run this once in a terminal on this laptop:</p>
           <div class="command">
             <code>{agents.connect_command}</code>
-            <button class="quiet icon" onclick={() => copy(agents.connect_command!)} aria-label="Copy" title="Copy">
+            <button class="quiet icon" onclick={() => copy(agents.connect_command!, (v) => (copied = v))} aria-label="Copy" title="Copy">
               {#if copied}<span class="small">Copied</span>{:else}<Icon name="copy" />{/if}
             </button>
           </div>
@@ -183,6 +227,22 @@
     font-size: var(--fs-sm);
     padding: 8px 10px;
     border-radius: var(--radius-sm);
+  }
+  .firewall p {
+    margin: 0 0 6px;
+  }
+  .firewall summary {
+    cursor: pointer;
+  }
+  .firewall ul {
+    margin: 6px 0 8px;
+    padding-left: 18px;
+  }
+  .firewall li + li {
+    margin-top: 4px;
+  }
+  .firewall .command {
+    margin-bottom: 8px;
   }
   .warn {
     background: var(--warn-soft);

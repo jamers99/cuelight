@@ -137,6 +137,18 @@ export interface RemoteMeta {
   devices: number;
   problem: string | null;
   locked_out: boolean;
+  /** Anything has reached the network listeners since the remote was turned on. */
+  reached: boolean;
+  /** Laptop only: how to let phones through this computer's firewall. */
+  firewall: FirewallHelp | null;
+}
+
+export interface FirewallHelp {
+  /** "linux", "windows", "macos", ... */
+  os: string;
+  /** On Linux: "ufw" or "firewalld", when one was found. */
+  tool: string | null;
+  command: string | null;
 }
 
 /** GET /api/session: is this screen a phone or tablet, and has it joined? */

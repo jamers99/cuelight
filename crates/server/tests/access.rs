@@ -455,6 +455,9 @@ async fn phones_join_with_the_code() {
     let remote = &st["meta"]["remote"];
     assert_eq!(remote["urls"][0], format!("http://{lan}/"));
     let code = remote["join_code"].as_str().unwrap().to_string();
+    // Nothing has come in from the network yet, and the laptop gets firewall help.
+    assert_eq!(remote["reached"], false);
+    assert!(remote["firewall"]["os"].is_string(), "{remote}");
 
     // The QR code is for the laptop only.
     let qr = http(running.addr, "GET", "/api/remote/qr.svg", &[], "").await;
@@ -472,6 +475,8 @@ async fn phones_join_with_the_code() {
     let s = http(lan, "GET", "/api/session", &[], "").await.json();
     assert_eq!(s["remote"], true);
     assert_eq!(s["paired"], false);
+    // The laptop's screen hears that a phone got through.
+    state_where(&mut laptop, |v| v["meta"]["remote"]["reached"] == true).await;
 
     let wrong = http(
         lan,
