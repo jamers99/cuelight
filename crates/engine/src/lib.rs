@@ -5,13 +5,14 @@
 //! **cue** is a step in the cue list that plays a scene with a fade time.
 
 pub mod fixture;
+pub mod patch;
 pub mod playback;
 pub mod render;
 pub mod session;
 pub mod show;
 pub mod showfile;
 
-pub use fixture::{FixtureDef, FixtureRef, Library};
+pub use fixture::{FixtureDef, FixtureRef, FixtureSummary, Library, LightInfo};
 pub use playback::Look;
 pub use render::{render, simulate, SimLight, Universe, UNIVERSE_SIZE};
 pub use session::{Command, Frame, Outcome, Session, State};

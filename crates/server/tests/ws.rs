@@ -37,6 +37,7 @@ fn config(data: &std::path::Path) -> Config {
         output: Some(OutputKind::Sim),
         enttec_port: None,
         dev: false,
+        lan_addrs: Some(vec!["127.0.0.2".parse().unwrap()]),
     }
 }
 

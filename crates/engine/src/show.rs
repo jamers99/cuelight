@@ -78,6 +78,9 @@ pub struct Light {
     pub x: f32,
     /// Spot on the stage drawing, 0 (back) to 1 (front edge).
     pub y: f32,
+    /// A name for picking lights together, like "Left stand".
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group: Option<String>,
 }
 
 pub type SceneId = u32;
@@ -163,6 +166,7 @@ impl Show {
             address,
             x,
             y: 0.9,
+            group: Some(if x < 0.5 { "Left stand" } else { "Right stand" }.into()),
         };
         let mut show = Show::empty(name);
         show.lights = vec![

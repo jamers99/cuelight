@@ -6,10 +6,11 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::fixture::Library;
+use crate::fixture::{FixtureRef, Library, LightInfo};
+use crate::patch;
 use crate::playback::{cue_look, FadeStatus, Look, Playback};
 use crate::render::{render, simulate, SimLight, Universe};
-use crate::show::{Cue, CueId, LightLevel, Rgb, Scene, Show};
+use crate::show::{Cue, CueId, Light, LightLevel, Rgb, Scene, Show};
 
 /// A second GO within this many seconds is ignored.
 pub const GO_DEBOUNCE: f64 = 0.25;
@@ -23,6 +24,9 @@ pub enum Command {
     Back,
     GotoCue {
         index: usize,
+        /// Seconds; the cue's own fade time when left out.
+        #[serde(default)]
+        fade: Option<f32>,
     },
     SetMaster {
         value: f32,
@@ -74,6 +78,47 @@ pub enum Command {
     SetBackFade {
         seconds: f32,
     },
+    /// Patch new lights. With `count` above 1, adds that many in a row on the
+    /// next free addresses, numbered after `name`.
+    AddLight {
+        manufacturer: String,
+        model: String,
+        mode: String,
+        #[serde(default)]
+        name: Option<String>,
+        /// First DMX channel. Left out: the first free spot that fits.
+        #[serde(default)]
+        address: Option<u16>,
+        #[serde(default)]
+        count: Option<u16>,
+        #[serde(default)]
+        group: Option<String>,
+        #[serde(default)]
+        x: Option<f32>,
+        #[serde(default)]
+        y: Option<f32>,
+    },
+    /// Change a patched light. Only the fields given change; an empty group
+    /// clears it.
+    UpdateLight {
+        id: String,
+        #[serde(default)]
+        name: Option<String>,
+        #[serde(default)]
+        address: Option<u16>,
+        #[serde(default)]
+        mode: Option<String>,
+        #[serde(default)]
+        group: Option<String>,
+        #[serde(default)]
+        x: Option<f32>,
+        #[serde(default)]
+        y: Option<f32>,
+    },
+    /// Unpatch a light and take it out of every scene.
+    RemoveLight {
+        id: String,
+    },
     Undo,
     Redo,
 }
@@ -97,6 +142,10 @@ pub struct State {
     pub live: Vec<String>,
     pub can_undo: bool,
     pub can_redo: bool,
+    /// What each light can do (color or not, how many channels), by id.
+    pub info: std::collections::BTreeMap<String, LightInfo>,
+    /// Patch mistakes, like two lights sharing channels.
+    pub patch_problems: Vec<String>,
 }
 
 /// What changes every frame.
@@ -147,6 +196,11 @@ impl Session {
         self.current()
             .and_then(|i| self.show.cues.get(i))
             .map(|c| c.id)
+    }
+
+    /// A cue is fading in right now.
+    pub fn fading(&self, now: f64) -> bool {
+        self.playback.fade_status(now).is_some()
     }
 
     pub fn master(&self) -> f32 {
@@ -223,6 +277,13 @@ impl Session {
             live: self.live.keys().cloned().collect(),
             can_undo: !self.undo.is_empty(),
             can_redo: !self.redo.is_empty(),
+            info: self
+                .show
+                .lights
+                .iter()
+                .map(|l| (l.id.clone(), self.lib.info(&l.fixture)))
+                .collect(),
+            patch_problems: patch::problems(&self.show, &self.lib),
         }
     }
 
@@ -304,9 +365,12 @@ impl Session {
                 self.fade_to(target, fade, now);
                 Ok(done)
             }
-            Command::GotoCue { index } => {
+            Command::GotoCue { index, fade } => {
                 self.check_cue(index)?;
-                let fade = self.show.cues[index].fade;
+                if fade.is_some_and(|f| !f.is_finite() || !(0.0..=600.0).contains(&f)) {
+                    return bad("fade time must be between 0 and 600 seconds");
+                }
+                let fade = fade.unwrap_or(self.show.cues[index].fade);
                 self.fade_to(Some(index), fade, now);
                 Ok(done)
             }
@@ -477,6 +541,169 @@ impl Session {
                 self.show.settings.back_fade = seconds;
                 Ok(changed)
             }
+            Command::AddLight {
+                manufacturer,
+                model,
+                mode,
+                name,
+                address,
+                count,
+                group,
+                x,
+                y,
+            } => {
+                let fixture = FixtureRef {
+                    manufacturer,
+                    model,
+                    mode,
+                };
+                let info = self.lib.info(&fixture);
+                if !info.known {
+                    return bad(match self.lib.get(&fixture.manufacturer, &fixture.model) {
+                        Some(def) => format!(
+                            "{} {} has no mode \"{}\"; its modes are {}",
+                            fixture.manufacturer,
+                            fixture.model,
+                            fixture.mode,
+                            def.modes
+                                .iter()
+                                .map(|m| format!("\"{}\"", m.name))
+                                .collect::<Vec<_>>()
+                                .join(", ")
+                        ),
+                        None => format!(
+                            "there's no fixture \"{} {}\" in the library",
+                            fixture.manufacturer, fixture.model
+                        ),
+                    });
+                }
+                let count = count.unwrap_or(1);
+                if !(1..=64).contains(&count) {
+                    return bad("add between 1 and 64 lights at a time");
+                }
+                for v in [x, y].into_iter().flatten() {
+                    if !v.is_finite() {
+                        return bad("stage position must be a number");
+                    }
+                }
+                let base = name
+                    .map(|n| n.trim().to_string())
+                    .filter(|n| !n.is_empty())
+                    .unwrap_or_else(|| fixture.model.clone());
+                let group = group
+                    .map(|g| g.trim().to_string())
+                    .filter(|g| !g.is_empty());
+                let before = self.show.clone();
+                let mut show = self.show.clone();
+                let mut next_address = address;
+                for k in 0..count {
+                    let at = match next_address {
+                        Some(a) => {
+                            patch::check_spot(&show, &self.lib, &fixture, a, None)?;
+                            a
+                        }
+                        None => patch::free_address(&show, &self.lib, info.channels, None)
+                            .ok_or("there's no room left in the 512 channels")?,
+                    };
+                    next_address = address.map(|_| at + info.channels);
+                    let number = show.take_id();
+                    let name = if count == 1 {
+                        base.clone()
+                    } else {
+                        format!("{base} {}", k + 1)
+                    };
+                    // Spread several lights across the stage, front to back
+                    // in the middle when there's one.
+                    let spread = if count == 1 {
+                        0.5
+                    } else {
+                        0.1 + 0.8 * k as f32 / (count - 1) as f32
+                    };
+                    show.lights.push(Light {
+                        id: format!("light-{number}"),
+                        name,
+                        fixture: fixture.clone(),
+                        address: at,
+                        x: x.map(|v| v.clamp(0.0, 1.0)).unwrap_or(spread),
+                        y: y.map(|v| v.clamp(0.0, 1.0)).unwrap_or(0.5),
+                        group: group.clone(),
+                    });
+                }
+                self.undo.push(before);
+                if self.undo.len() > UNDO_LIMIT {
+                    self.undo.remove(0);
+                }
+                self.redo.clear();
+                self.show = show;
+                Ok(changed)
+            }
+            Command::UpdateLight {
+                id,
+                name,
+                address,
+                mode,
+                group,
+                x,
+                y,
+            } => {
+                let Some(i) = self.show.lights.iter().position(|l| l.id == id) else {
+                    return bad(format!("there's no light \"{id}\""));
+                };
+                let mut light = self.show.lights[i].clone();
+                if let Some(n) = name {
+                    let n = n.trim().to_string();
+                    if n.is_empty() {
+                        return bad("a light needs a name");
+                    }
+                    light.name = n;
+                }
+                if let Some(m) = mode {
+                    light.fixture.mode = m;
+                }
+                if let Some(a) = address {
+                    light.address = a;
+                }
+                if let Some(g) = group {
+                    let g = g.trim().to_string();
+                    light.group = (!g.is_empty()).then_some(g);
+                }
+                for (field, v) in [(&mut light.x, x), (&mut light.y, y)] {
+                    if let Some(v) = v {
+                        if !v.is_finite() {
+                            return bad("stage position must be a number");
+                        }
+                        *field = v.clamp(0.0, 1.0);
+                    }
+                }
+                let old = &self.show.lights[i];
+                if light.address != old.address || light.fixture != old.fixture {
+                    patch::check_spot(
+                        &self.show,
+                        &self.lib,
+                        &light.fixture,
+                        light.address,
+                        Some(&light.id),
+                    )?;
+                }
+                if light == self.show.lights[i] {
+                    return Ok(done);
+                }
+                self.checkpoint();
+                self.show.lights[i] = light;
+                Ok(changed)
+            }
+            Command::RemoveLight { id } => {
+                let Some(i) = self.show.lights.iter().position(|l| l.id == id) else {
+                    return bad(format!("there's no light \"{id}\""));
+                };
+                self.checkpoint();
+                self.show.lights.remove(i);
+                for scene in &mut self.show.scenes {
+                    scene.levels.remove(&id);
+                }
+                self.live.remove(&id);
+                Ok(changed)
+            }
             Command::Undo => self.swap_history(true, now),
             Command::Redo => self.swap_history(false, now),
         }
@@ -587,7 +814,14 @@ mod tests {
     fn go_and_back_walk_the_list() {
         let mut s = session();
         two_cues(&mut s);
-        s.apply(Command::GotoCue { index: 0 }, 10.0).unwrap();
+        s.apply(
+            Command::GotoCue {
+                index: 0,
+                fade: None,
+            },
+            10.0,
+        )
+        .unwrap();
         assert_eq!(s.current(), Some(0));
         s.apply(Command::Go, 20.0).unwrap();
         assert_eq!(s.current(), Some(1));
@@ -606,7 +840,14 @@ mod tests {
     fn go_ignores_a_bounce() {
         let mut s = session();
         two_cues(&mut s);
-        s.apply(Command::GotoCue { index: 0 }, 0.0).unwrap();
+        s.apply(
+            Command::GotoCue {
+                index: 0,
+                fade: None,
+            },
+            0.0,
+        )
+        .unwrap();
         // GotoCue isn't a GO, so the first GO always counts.
         assert!(!s.apply(Command::Go, 1.0).unwrap().ignored);
         s.apply(Command::Back, 1.05).unwrap();
@@ -628,7 +869,14 @@ mod tests {
     fn live_changes_clear_on_go() {
         let mut s = session();
         two_cues(&mut s);
-        s.apply(Command::GotoCue { index: 0 }, 0.0).unwrap();
+        s.apply(
+            Command::GotoCue {
+                index: 0,
+                fade: None,
+            },
+            0.0,
+        )
+        .unwrap();
         s.apply(
             Command::SetLive {
                 lights: vec!["q12-rr".into()],
@@ -650,7 +898,14 @@ mod tests {
     fn set_live_keeps_what_you_didnt_change() {
         let mut s = session();
         two_cues(&mut s);
-        s.apply(Command::GotoCue { index: 0 }, 0.0).unwrap();
+        s.apply(
+            Command::GotoCue {
+                index: 0,
+                fade: None,
+            },
+            0.0,
+        )
+        .unwrap();
         s.apply(
             Command::SetLive {
                 lights: vec!["q12-ll".into()],
@@ -701,7 +956,14 @@ mod tests {
     fn blackout_lets_fades_run_underneath() {
         let mut s = session();
         two_cues(&mut s);
-        s.apply(Command::GotoCue { index: 0 }, 0.0).unwrap();
+        s.apply(
+            Command::GotoCue {
+                index: 0,
+                fade: None,
+            },
+            0.0,
+        )
+        .unwrap();
         s.apply(Command::SetBlackout { on: true }, 1.0).unwrap();
         s.apply(Command::Go, 2.0).unwrap();
         s.apply(Command::SetBlackout { on: false }, 10.0).unwrap();
@@ -777,7 +1039,15 @@ mod tests {
     #[test]
     fn rejects_bad_input() {
         let mut s = session();
-        assert!(s.apply(Command::GotoCue { index: 3 }, 0.0).is_err());
+        assert!(s
+            .apply(
+                Command::GotoCue {
+                    index: 3,
+                    fade: None
+                },
+                0.0
+            )
+            .is_err());
         assert!(s
             .apply(
                 Command::SetLive {
@@ -809,5 +1079,187 @@ mod tests {
                 color: Some(Rgb::new(1, 2, 3))
             }
         );
+    }
+
+    fn add(model: &str, mode: &str) -> Command {
+        Command::AddLight {
+            manufacturer: "Chauvet".into(),
+            model: model.into(),
+            mode: mode.into(),
+            name: None,
+            address: None,
+            count: None,
+            group: None,
+            x: None,
+            y: None,
+        }
+    }
+
+    #[test]
+    fn add_light_finds_a_free_address() {
+        let mut s = session();
+        s.apply(add("SlimPAR Q12ILS", "9 Channel"), 0.0).unwrap();
+        let l = s.show.lights.last().unwrap();
+        assert_eq!(l.address, 54);
+        assert_eq!(l.name, "SlimPAR Q12ILS");
+        assert!(s.state().info[&l.id].has_color);
+        assert!(s.state().patch_problems.is_empty());
+    }
+
+    #[test]
+    fn add_several_lights_in_a_row() {
+        let mut s = Session::new(Show::empty("t"), Library::builtin());
+        let cmd = match add("SlimPAR Q12ILS", "4 Channel") {
+            Command::AddLight {
+                manufacturer,
+                model,
+                mode,
+                ..
+            } => Command::AddLight {
+                manufacturer,
+                model,
+                mode,
+                name: Some("Back wash".into()),
+                address: Some(101),
+                count: Some(3),
+                group: Some(" Back ".into()),
+                x: None,
+                y: Some(0.2),
+            },
+            _ => unreachable!(),
+        };
+        s.apply(cmd, 0.0).unwrap();
+        let names: Vec<_> = s.show.lights.iter().map(|l| l.name.as_str()).collect();
+        assert_eq!(names, ["Back wash 1", "Back wash 2", "Back wash 3"]);
+        let addrs: Vec<_> = s.show.lights.iter().map(|l| l.address).collect();
+        assert_eq!(addrs, [101, 105, 109]);
+        assert!(s
+            .show
+            .lights
+            .iter()
+            .all(|l| l.group.as_deref() == Some("Back")));
+        assert!(s.show.lights[0].x < s.show.lights[2].x);
+        // One undo takes all three away.
+        s.apply(Command::Undo, 0.0).unwrap();
+        assert!(s.show.lights.is_empty());
+    }
+
+    #[test]
+    fn add_light_refuses_overlaps_and_unknown_fixtures() {
+        let mut s = session();
+        let mut cmd = add("SlimPAR Q12ILS", "9 Channel");
+        if let Command::AddLight { address, .. } = &mut cmd {
+            *address = Some(2);
+        }
+        let err = s.apply(cmd, 0.0).unwrap_err();
+        assert!(err.contains("overlap"), "{err}");
+        let err = s
+            .apply(add("SlimPAR Q12ILS", "7 Channel"), 0.0)
+            .unwrap_err();
+        assert!(err.contains("\"9 Channel\""), "lists the real modes: {err}");
+        let err = s.apply(add("Nope 3000", "1"), 0.0).unwrap_err();
+        assert!(err.contains("no fixture"), "{err}");
+        assert_eq!(s.show.lights.len(), 6);
+        assert!(!s.state().can_undo);
+    }
+
+    #[test]
+    fn add_light_from_qlcplus_library() {
+        let mut s = Session::new(Show::empty("t"), Library::full());
+        let hit = s
+            .lib
+            .search("chauvet slimpar 56", 5)
+            .into_iter()
+            .next()
+            .unwrap();
+        let mode = hit.modes[0].name.clone();
+        s.apply(
+            Command::AddLight {
+                manufacturer: hit.manufacturer,
+                model: hit.model,
+                mode,
+                name: None,
+                address: None,
+                count: Some(2),
+                group: None,
+                x: None,
+                y: None,
+            },
+            0.0,
+        )
+        .unwrap();
+        assert_eq!(s.show.lights.len(), 2);
+        assert!(s.state().patch_problems.is_empty());
+    }
+
+    #[test]
+    fn update_light_moves_and_readdresses() {
+        let mut s = session();
+        s.apply(
+            Command::UpdateLight {
+                id: "fresnel-r".into(),
+                name: Some("Fresnel right".into()),
+                address: Some(100),
+                mode: None,
+                group: Some("".into()),
+                x: Some(2.0),
+                y: None,
+            },
+            0.0,
+        )
+        .unwrap();
+        let l = s.show.light("fresnel-r").unwrap();
+        assert_eq!(l.address, 100);
+        assert_eq!(l.name, "Fresnel right");
+        assert_eq!(l.group, None);
+        assert_eq!(l.x, 1.0);
+        let err = s
+            .apply(
+                Command::UpdateLight {
+                    id: "fresnel-r".into(),
+                    name: None,
+                    address: Some(12),
+                    mode: None,
+                    group: None,
+                    x: None,
+                    y: None,
+                },
+                0.0,
+            )
+            .unwrap_err();
+        assert!(err.contains("overlap"), "{err}");
+    }
+
+    #[test]
+    fn remove_light_takes_it_out_of_scenes() {
+        let mut s = session();
+        two_cues(&mut s);
+        assert!(s.show.scenes[0].levels.contains_key("q12-ll"));
+        s.apply(
+            Command::RemoveLight {
+                id: "q12-ll".into(),
+            },
+            0.0,
+        )
+        .unwrap();
+        assert!(s.show.light("q12-ll").is_none());
+        assert!(s
+            .show
+            .scenes
+            .iter()
+            .all(|sc| !sc.levels.contains_key("q12-ll")));
+        s.apply(Command::Undo, 0.0).unwrap();
+        assert!(s.show.scenes[0].levels.contains_key("q12-ll"));
+    }
+
+    #[test]
+    fn patch_commands_read_from_json() {
+        let cmd: Command = serde_json::from_str(
+            r#"{"type":"add_light","manufacturer":"Chauvet","model":"EVE F-50Z","mode":"3 Channel"}"#,
+        )
+        .unwrap();
+        assert!(matches!(cmd, Command::AddLight { count: None, .. }));
+        let cmd: Command = serde_json::from_str(r#"{"type":"remove_light","id":"x"}"#).unwrap();
+        assert_eq!(cmd, Command::RemoveLight { id: "x".into() });
     }
 }

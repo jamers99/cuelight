@@ -14,9 +14,12 @@ use engine::showfile;
 use engine::{Command, Show};
 use serde::Deserialize;
 
+use axum::Extension;
+
 use crate::output::{Output, OutputKind};
+use crate::remote::{self, Via};
 use crate::showmode::Inhibitor;
-use crate::{origin_ok, App, AppState};
+use crate::{App, AppState};
 
 /// Frames to the screens at most this often.
 const FRAME_EVERY: Duration = Duration::from_millis(33);
@@ -24,16 +27,17 @@ const FRAME_EVERY: Duration = Duration::from_millis(33);
 pub(crate) async fn handler(
     ws: WebSocketUpgrade,
     headers: HeaderMap,
+    Extension(via): Extension<Via>,
     axum::extract::State(app): AppState,
 ) -> Response {
-    if !origin_ok(&app, &headers) {
+    if !remote::allowed(&app, via, &headers) {
         return (
             StatusCode::FORBIDDEN,
             "This page isn't allowed to control the lights.",
         )
             .into_response();
     }
-    ws.on_upgrade(move |socket| session(socket, app))
+    ws.on_upgrade(move |socket| session(socket, app, via, headers))
 }
 
 /// Commands handled by the server rather than the engine.
@@ -60,6 +64,18 @@ enum ServerCommand {
     DismissResumed,
     /// After a restart, go back to the top (dark) instead.
     StartFromTop,
+    /// Let agents connect over MCP (laptop only).
+    SetAgents {
+        on: bool,
+    },
+    /// Make a new agent token; agents set up with the old one stop working.
+    NewAgentToken,
+    /// Let phones and tablets on the Wi-Fi join.
+    SetRemote {
+        on: bool,
+    },
+    /// Paired phones and tablets need the code again.
+    ForgetDevices,
 }
 
 const SERVER_COMMANDS: &[&str] = &[
@@ -71,14 +87,26 @@ const SERVER_COMMANDS: &[&str] = &[
     "set_show_mode",
     "dismiss_resumed",
     "start_from_top",
+    "set_agents",
+    "new_agent_token",
+    "set_remote",
+    "forget_devices",
 ];
 
-fn state_json(app: &App) -> String {
+/// Server commands a phone or tablet may not send.
+const LAPTOP_ONLY: &[&str] = &[
+    "set_agents",
+    "new_agent_token",
+    "set_remote",
+    "forget_devices",
+];
+
+fn state_json(app: &App, local: bool) -> String {
     let inner = app.lock();
     serde_json::json!({
         "type": "state",
         "state": inner.session.state(),
-        "meta": app.meta(&inner),
+        "meta": app.meta(&inner, local),
     })
     .to_string()
 }
@@ -87,11 +115,13 @@ fn error_json(message: &str) -> String {
     serde_json::json!({ "type": "error", "message": message }).to_string()
 }
 
-async fn session(mut socket: WebSocket, app: Arc<App>) {
+async fn session(mut socket: WebSocket, app: Arc<App>, via: Via, headers: HeaderMap) {
+    let local = via == Via::Local;
     let mut revision = app.revision.subscribe();
     let mut frames = app.frame.subscribe();
+    let mut gate = app.remote_gate.subscribe();
     if socket
-        .send(Message::Text(state_json(&app).into()))
+        .send(Message::Text(state_json(&app, local).into()))
         .await
         .is_err()
     {
@@ -108,7 +138,7 @@ async fn session(mut socket: WebSocket, app: Arc<App>) {
                     Message::Close(_) => return,
                     _ => continue,
                 };
-                if let Err(e) = handle(&app, &text) {
+                if let Err(e) = handle(&app, &text, local) {
                     if socket.send(Message::Text(error_json(&e).into())).await.is_err() {
                         return;
                     }
@@ -117,7 +147,17 @@ async fn session(mut socket: WebSocket, app: Arc<App>) {
             changed = revision.changed() => {
                 if changed.is_err() { return; }
                 revision.borrow_and_update();
-                if socket.send(Message::Text(state_json(&app).into())).await.is_err() {
+                if socket.send(Message::Text(state_json(&app, local).into())).await.is_err() {
+                    return;
+                }
+            }
+            changed = gate.changed() => {
+                if changed.is_err() { return; }
+                gate.borrow_and_update();
+                if !local && !remote::device_ok(&app, &headers) {
+                    let _ = socket.send(Message::Text(
+                        error_json("The laptop turned the remote off.").into(),
+                    )).await;
                     return;
                 }
             }
@@ -133,10 +173,13 @@ async fn session(mut socket: WebSocket, app: Arc<App>) {
     }
 }
 
-pub(crate) fn handle(app: &App, text: &str) -> Result<(), String> {
+pub(crate) fn handle(app: &Arc<App>, text: &str, local: bool) -> Result<(), String> {
     let value: serde_json::Value =
         serde_json::from_str(text).map_err(|e| format!("bad message: {e}"))?;
     let kind = value.get("type").and_then(|t| t.as_str()).unwrap_or("");
+    if !local && LAPTOP_ONLY.contains(&kind) {
+        return Err("only the laptop can change that".into());
+    }
     if SERVER_COMMANDS.contains(&kind) {
         let cmd: ServerCommand =
             serde_json::from_value(value).map_err(|e| format!("bad message: {e}"))?;
@@ -154,9 +197,45 @@ pub(crate) fn handle(app: &App, text: &str) -> Result<(), String> {
     }
 }
 
-fn server_command(app: &App, cmd: ServerCommand) -> Result<(), String> {
+fn server_command(app: &Arc<App>, cmd: ServerCommand) -> Result<(), String> {
+    match cmd {
+        ServerCommand::SetAgents { on } => {
+            let mut access = app.access();
+            if access.agents_on != on {
+                access.agents_on = on;
+                access.note(if on {
+                    "Agents turned on"
+                } else {
+                    "Agents turned off"
+                });
+            }
+            drop(access);
+            app.remember("agents_on", on.into());
+            return Ok(());
+        }
+        ServerCommand::NewAgentToken => {
+            let token = crate::access::random_hex(24);
+            {
+                let mut access = app.access();
+                access.agent_token = token.clone();
+                access.note("Made a new agent token");
+            }
+            app.remember("agent_token", token.into());
+            return Ok(());
+        }
+        ServerCommand::SetRemote { on } => return remote::set_remote(app, on),
+        ServerCommand::ForgetDevices => {
+            remote::forget_devices(app);
+            return Ok(());
+        }
+        _ => {}
+    }
     let mut inner = app.lock();
     match cmd {
+        ServerCommand::SetAgents { .. }
+        | ServerCommand::NewAgentToken
+        | ServerCommand::SetRemote { .. }
+        | ServerCommand::ForgetDevices => Ok(()),
         ServerCommand::Save => app.save(&mut inner, true),
         ServerCommand::SaveAs { name } => {
             let path = app.show_path_for(&name)?;

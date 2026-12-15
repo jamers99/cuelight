@@ -5,7 +5,10 @@
 //! Both the browser (during development) and the Tauri window load the same
 //! pages from here.
 
+mod access;
+mod agents;
 pub mod output;
+mod remote;
 mod showmode;
 mod ws;
 
@@ -14,18 +17,20 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
-use axum::extract::State as AxState;
+use axum::extract::{Query, State as AxState};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{Html, IntoResponse, Response};
-use axum::routing::get;
-use axum::Router;
+use axum::routing::{any, get, post};
+use axum::{Extension, Json, Router};
 use engine::showfile::{self, ResumeInfo};
 use engine::{Command, Library, Session, Show};
 use serde::Serialize;
 use tokio::sync::{oneshot, watch};
 use tower_http::services::{ServeDir, ServeFile};
 
+use access::Access;
 use output::{Output, OutputKind, OutputStatus};
+pub use remote::Via;
 use showmode::Inhibitor;
 
 /// Engine loop rate.
@@ -49,6 +54,9 @@ pub struct Config {
     pub enttec_port: Option<PathBuf>,
     /// Also accept the Vite dev server's pages.
     pub dev: bool,
+    /// Addresses to offer phones and tablets on when the remote is on.
+    /// `None` uses this computer's local network addresses.
+    pub lan_addrs: Option<Vec<std::net::IpAddr>>,
 }
 
 impl Config {
@@ -90,6 +98,7 @@ impl Default for Config {
             output: None,
             enttec_port: None,
             dev: false,
+            lan_addrs: None,
         }
     }
 }
@@ -107,6 +116,8 @@ pub struct Meta {
     /// Set when the app picked up where it was after a crash.
     pub resumed: Option<String>,
     pub shows: Vec<String>,
+    pub agents: access::AgentsMeta,
+    pub remote: access::RemoteMeta,
 }
 
 pub(crate) struct Inner {
@@ -133,6 +144,15 @@ pub(crate) struct App {
     pub revision: watch::Sender<u64>,
     /// The latest frame, as JSON.
     pub frame: watch::Sender<Arc<str>>,
+    /// Agents and the phone/tablet remote.
+    pub access: Mutex<Access>,
+    /// Bumped when remote devices may have lost access, so their
+    /// connections check again.
+    pub remote_gate: watch::Sender<u64>,
+    /// The port the screens are served on.
+    pub port: u16,
+    pub ui_dir: Option<PathBuf>,
+    pub lan_addrs: Option<Vec<std::net::IpAddr>>,
 }
 
 impl App {
@@ -189,8 +209,17 @@ impl App {
         Ok(self.shows_dir().join(format!("{name}.json")))
     }
 
-    pub fn meta(&self, inner: &Inner) -> Meta {
+    pub fn access(&self) -> MutexGuard<'_, Access> {
+        self.access.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// What the top bar needs. `local` is false for phones and tablets, which
+    /// don't get the agent token or the join code.
+    pub fn meta(&self, inner: &Inner, local: bool) -> Meta {
+        let access = self.access();
         Meta {
+            agents: access.agents_meta(self.port, local),
+            remote: access.remote_meta(local),
             show_file: inner
                 .show_path
                 .file_stem()
@@ -226,14 +255,14 @@ impl App {
         }
     }
 
-    fn read_settings(&self) -> serde_json::Map<String, serde_json::Value> {
+    pub(crate) fn read_settings(&self) -> serde_json::Map<String, serde_json::Value> {
         std::fs::read(self.settings_path())
             .ok()
             .and_then(|b| serde_json::from_slice(&b).ok())
             .unwrap_or_default()
     }
 
-    fn remember(&self, key: &str, value: serde_json::Value) {
+    pub(crate) fn remember(&self, key: &str, value: serde_json::Value) {
         let mut settings = self.read_settings();
         if settings.get(key) == Some(&value) {
             return;
@@ -381,6 +410,7 @@ pub async fn start(config: Config) -> std::io::Result<Running> {
         allowed_origins.push("http://127.0.0.1:5173".into());
     }
 
+    let settings_probe = Access::default();
     let dirs_probe = App {
         inner: Mutex::new(Inner {
             session: Session::new(Show::empty(""), Library::default()),
@@ -401,7 +431,20 @@ pub async fn start(config: Config) -> std::io::Result<Running> {
         allowed_origins,
         revision: watch::channel(0).0,
         frame: watch::channel(Arc::from("{}")).0,
+        access: Mutex::new(settings_probe),
+        remote_gate: watch::channel(0).0,
+        port: addr.port(),
+        ui_dir: config.ui_dir.clone(),
+        lan_addrs: config.lan_addrs.clone(),
     };
+    {
+        let saved = dirs_probe.read_settings();
+        let loaded = Access::load(&saved);
+        if saved.get("agent_token").and_then(|t| t.as_str()) != Some(loaded.agent_token.as_str()) {
+            dirs_probe.remember("agent_token", loaded.agent_token.clone().into());
+        }
+        *dirs_probe.access() = loaded;
+    }
     let app_dirs = AppDirs {
         resume: dirs_probe.resume_path(),
         shows: dirs_probe.shows_dir(),
@@ -411,7 +454,7 @@ pub async fn start(config: Config) -> std::io::Result<Running> {
     {
         let mut inner = dirs_probe.lock();
         inner.session.replace_show(show);
-        inner.session.lib = Library::builtin();
+        inner.session.lib = Library::full();
         if let Some(r) = &resume {
             // We crashed. Pick up at the same cue with no fade, so the lights
             // never drop to dark.
@@ -443,17 +486,16 @@ pub async fn start(config: Config) -> std::io::Result<Running> {
         app.write_resume(&mut inner);
     }
 
-    let index = config.ui_dir.as_ref().map(|d| d.join("index.html"));
-    let mut router = Router::new()
-        .route("/ws", get(ws::handler))
-        .route("/health", get(|| async { "ok" }));
-    router = match (&config.ui_dir, index) {
-        (Some(dir), Some(index)) if index.exists() => {
-            router.fallback_service(ServeDir::new(dir).fallback(ServeFile::new(index)))
+    // Read QLC+'s fixture library in the background so the first search is
+    // quick.
+    std::thread::spawn(Library::bundled_counts);
+
+    let router = build_router(&app, Via::Local);
+    if app.access().remote_on {
+        if let Err(e) = remote::open_listeners(&app) {
+            app.access().remote_problem = Some(e);
         }
-        _ => router.fallback(no_ui),
-    };
-    let router = router.with_state(app.clone());
+    }
 
     let (stop_tx, stop_rx) = oneshot::channel::<()>();
     let task = tokio::spawn(run(app, listener, router, stop_rx));
@@ -462,6 +504,68 @@ pub async fn start(config: Config) -> std::io::Result<Running> {
         stop: Some(stop_tx),
         task,
     })
+}
+
+/// The routes, for the laptop's own listener or a local network one.
+pub(crate) fn build_router(app: &Arc<App>, via: Via) -> Router {
+    let index = app.ui_dir.as_ref().map(|d| d.join("index.html"));
+    let mut router = Router::new()
+        .route("/ws", get(ws::handler))
+        .route("/health", get(|| async { "ok" }))
+        .route("/api/session", get(remote::session_info))
+        .route("/api/join", post(remote::join))
+        .route("/api/fixtures", get(fixtures));
+    if matches!(via, Via::Local) {
+        router = router
+            .route(
+                "/mcp",
+                post(agents::handle)
+                    .get(agents::not_allowed)
+                    .delete(agents::not_allowed),
+            )
+            .route("/api/remote/qr.svg", get(remote::qr));
+    } else {
+        // Phones never reach the agent door or the QR code.
+        router = router
+            .route("/mcp", any(|| async { StatusCode::NOT_FOUND }))
+            .route(
+                "/api/remote/qr.svg",
+                any(|| async { StatusCode::NOT_FOUND }),
+            );
+    }
+    router = match (&app.ui_dir, index) {
+        (Some(dir), Some(index)) if index.exists() => {
+            router.fallback_service(ServeDir::new(dir).fallback(ServeFile::new(index)))
+        }
+        _ => router.fallback(no_ui),
+    };
+    router.layer(Extension(via)).with_state(app.clone())
+}
+
+#[derive(serde::Deserialize)]
+struct FixtureQuery {
+    #[serde(default)]
+    q: String,
+    #[serde(default)]
+    limit: Option<usize>,
+}
+
+/// Search the fixture library: `/api/fixtures?q=chauvet par`.
+async fn fixtures(
+    AxState(app): AppState,
+    Extension(via): Extension<Via>,
+    headers: HeaderMap,
+    Query(q): Query<FixtureQuery>,
+) -> Response {
+    if !remote::allowed(&app, via, &headers) {
+        return StatusCode::FORBIDDEN.into_response();
+    }
+    let limit = q.limit.unwrap_or(40).min(200);
+    let query = q.q;
+    let found = tokio::task::spawn_blocking(move || Library::full().search(&query, limit))
+        .await
+        .unwrap_or_default();
+    Json(found).into_response()
 }
 
 async fn no_ui() -> Response {
@@ -505,6 +609,7 @@ async fn run(
     }
     engine.abort();
     autosave.abort();
+    remote::close_listeners(&app);
     // Clean exit: save, drop the crash marker, let the screen sleep again.
     let mut inner = app.lock();
     if inner.dirty {
@@ -531,7 +636,7 @@ async fn engine_loop(app: Arc<App>) {
                 .show
                 .lights
                 .iter()
-                .map(|l| l.address as usize + 8)
+                .map(|l| engine::patch::footprint(l, &inner.session.lib).1 as usize)
                 .max()
                 .unwrap_or(0)
                 .min(512);
