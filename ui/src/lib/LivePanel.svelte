@@ -19,11 +19,11 @@
       oninput={(e) => conn.send({ type: 'set_master', value: Number(e.currentTarget.value) })}
       aria-label="Master"
     />
-    <span class="pct">{Math.round(master * 100)}%</span>
+    <span class="pct num">{Math.round(master * 100)}%</span>
   </label>
   <button
     class="blackout"
-    class:on={blackout}
+    class:active={blackout}
     onclick={() => conn.send({ type: 'set_blackout', on: !blackout })}
     tabindex="-1"
     aria-pressed={blackout}
@@ -36,17 +36,19 @@
   .live {
     display: flex;
     align-items: center;
-    gap: 1rem;
-    padding: 0.8rem 1rem;
+    flex-wrap: wrap;
+    gap: 16px;
+    padding: 10px 16px;
   }
   .master {
     flex: 1;
+    min-width: 12rem;
     display: flex;
     align-items: center;
-    gap: 0.8rem;
+    gap: 12px;
   }
   .label {
-    color: var(--muted);
+    color: var(--text-2);
   }
   input {
     flex: 1;
@@ -54,22 +56,17 @@
   .pct {
     width: 3rem;
     text-align: right;
-    font-variant-numeric: tabular-nums;
-    font-weight: 600;
+    color: var(--text);
   }
   .blackout {
     min-width: 9rem;
-    font-weight: 700;
+    font-weight: 600;
   }
-  .blackout.on {
+  .blackout.active {
     background: var(--danger);
-    border-color: var(--danger);
     color: white;
-    animation: pulse 1.2s ease-in-out infinite;
   }
-  @keyframes pulse {
-    50% {
-      opacity: 0.7;
-    }
+  .blackout.active:hover {
+    background: #ee5d62;
   }
 </style>

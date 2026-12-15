@@ -1,21 +1,49 @@
+/* One small dark palette with a single accent (blue). GO green and the
+   danger red are for those two jobs only. Keep borders and buttons quiet. */
 :root {
-  --bg: #0f1115;
-  --panel: #171a21;
-  --panel-2: #1e222b;
-  --line: #2a2f3a;
-  --text: #e8eaf0;
-  --muted: #8b93a5;
-  --accent: #4f8cff;
-  --go: #1fae5b;
-  --go-hover: #23c467;
+  --bg: #0d0e11;
+  --surface: #14161a;
+  --surface-2: #1b1d22;
+  --surface-3: #23262c;
+  --line: #22252b;
+  --line-strong: #30343c;
+  --text: #e7e8ea;
+  --text-2: #b3b7bf;
+  --muted: #7d828c;
+  --accent: #7aa2ff;
+  --accent-soft: #7aa2ff1f;
+  --on-accent: #0b1222;
+  --go: #1f9d55;
+  --go-hover: #23b061;
   --danger: #e5484d;
-  --warn: #f5a524;
+  --danger-soft: #e5484d1f;
+  --warn: #e0a43a;
+  --warn-soft: #e0a43a1a;
+
+  --fs-xs: 12px;
+  --fs-sm: 13px;
+  --fs: 14px;
+  --fs-lg: 17px;
+  --fs-xl: 22px;
+  --fs-2xl: 30px;
+
   --radius: 10px;
+  --radius-sm: 6px;
+  --gap: 12px;
+
   color-scheme: dark;
-  font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
-  font-size: 15px;
+  font-family:
+    Inter,
+    system-ui,
+    -apple-system,
+    'Segoe UI',
+    Roboto,
+    sans-serif;
+  font-size: var(--fs);
+  line-height: 1.4;
   color: var(--text);
   background: var(--bg);
+  -webkit-font-smoothing: antialiased;
 }
 
 * {
@@ -32,42 +60,93 @@ body,
 button {
   font: inherit;
   color: inherit;
-  background: var(--panel-2);
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  padding: 0.45em 0.9em;
+  background: var(--surface-2);
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  padding: 0 12px;
+  min-height: 32px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
   cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 0.1s;
 }
 
 button:hover:not(:disabled) {
-  border-color: #3b4252;
-  background: #252a35;
+  background: var(--surface-3);
+}
+
+button:focus-visible,
+input:focus-visible,
+select:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
 }
 
 button:disabled {
-  opacity: 0.45;
+  opacity: 0.4;
   cursor: default;
+}
+
+button.quiet {
+  background: transparent;
+}
+
+button.quiet:hover:not(:disabled) {
+  background: var(--surface-2);
 }
 
 button.primary {
   background: var(--accent);
-  border-color: var(--accent);
-  color: white;
+  color: var(--on-accent);
+  font-weight: 600;
+}
+
+button.primary:hover:not(:disabled) {
+  background: #8fb1ff;
+}
+
+button.danger {
+  color: var(--danger);
+}
+
+button.danger:hover:not(:disabled) {
+  background: var(--danger-soft);
+}
+
+button.on {
+  background: var(--accent-soft);
+  color: var(--accent);
 }
 
 input,
 select {
   font: inherit;
   color: inherit;
-  background: var(--panel-2);
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  padding: 0.35em 0.6em;
+  background: var(--surface-2);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  padding: 0 10px;
+  min-height: 32px;
 }
 
 input[type='range'] {
   padding: 0;
+  min-height: 0;
+  border: none;
+  background: none;
   accent-color: var(--accent);
+}
+
+input[type='checkbox'] {
+  min-height: 0;
+  accent-color: var(--accent);
+}
+
+label {
+  color: var(--text-2);
 }
 
 .muted {
@@ -75,16 +154,51 @@ input[type='range'] {
 }
 
 .panel {
-  background: var(--panel);
+  background: var(--surface);
   border: 1px solid var(--line);
   border-radius: var(--radius);
 }
 
 h2 {
-  font-size: 0.8rem;
+  font-size: var(--fs-xs);
   text-transform: uppercase;
-  letter-spacing: 0.08em;
+  letter-spacing: 0.06em;
   color: var(--muted);
-  margin: 0 0 0.6rem;
+  margin: 0 0 10px;
   font-weight: 600;
+}
+
+h3 {
+  font-size: var(--fs);
+  font-weight: 600;
+  margin: 0;
+}
+
+code,
+.mono {
+  font-family: ui-monospace, 'JetBrains Mono', 'SF Mono', Menlo, monospace;
+  font-size: var(--fs-sm);
+}
+
+.num {
+  font-variant-numeric: tabular-nums;
+}
+
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--surface-3) transparent;
+}
+
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--surface-3);
+  border-radius: 4px;
 }

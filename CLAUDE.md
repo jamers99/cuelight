@@ -8,7 +8,10 @@ a Claude Doc; if they disagree, ask.
 
 ## Where things stand
 
-The first version (steps 1 to 7 of the plan) is built and pushed. Not yet tried
+The first version (steps 1 to 7 of the plan) is built and pushed, and so are
+step 8 (agent control over MCP, for setup), step 9 (fixture setup and the
+phone and tablet remote with a QR code) and step 10 (the calmer design pass).
+Not yet tried on a real phone or with a real Claude Code client. Not yet tried
 on the real box: the ENTTEC output, whether the Pro holds its last look while
 the app restarts, the EVE F-50Z fixture file (written from the manual, marked
 unverified), and show mode's screen lock on Omarchy (`systemd-inhibit`).
@@ -20,6 +23,17 @@ Decisions made while building, beyond the plan:
   and start from top" in a banner.
 - The output (sim or ENTTEC) is remembered in `settings.json`.
 - Every cue stores the whole look; lights not in a cue's scene are off.
+- MCP is hand-rolled in `crates/server` (JSON-RPC over HTTP at `/mcp`), not a
+  crate. Agents send the same engine commands as the screens. Off by default,
+  bearer token, 127.0.0.1 only, read-only in show mode.
+- Phones join over the LAN with a 6-digit code (cookie `lights_remote`, locks
+  after 20 wrong codes). Only the laptop can switch output or change agent or remote
+  settings. The server checks the Host header on both listeners.
+- Lock order: `App::lock()` before `App::access()`.
+- Screens use in-app dialogs (`dialogs.svelte.ts`), never `prompt()` or
+  `confirm()`.
+- Design: dark, quiet surfaces from the palette in `app.css`, one accent, no
+  glow or gradients. GO stays the one bright thing.
 
 ## Testing notes
 
@@ -29,6 +43,8 @@ Decisions made while building, beyond the plan:
   (`apt install webkit2gtk-driver`) with
   `/usr/lib/x86_64-linux-gnu/webkit2gtk-4.1/MiniBrowser --automation` under
   Xvfb drives the same engine Tauri uses.
+- Browser tests use `--lan 127.0.0.2` so a "phone" can join from another
+  address on the same machine.
 - The window app builds on Ubuntu with libwebkit2gtk-4.1-dev,
   libayatana-appindicator3-dev, librsvg2-dev, libxdo-dev and libssl-dev.
 

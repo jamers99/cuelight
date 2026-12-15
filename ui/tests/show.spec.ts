@@ -1,31 +1,8 @@
 import { expect, test, type Page } from '@playwright/test';
+import { freshShow } from './helpers';
 
-// Each test starts on a fresh show with the church rig, no cues, master at
-// full and blackout off.
 test.beforeEach(async ({ page }, info) => {
-  await page.goto('/');
-  await expect(page.locator('[data-light]')).toHaveCount(6);
-  const name = `e2e ${info.project.name} ${Date.now()}`;
-  await page.evaluate(
-    (name) =>
-      new Promise<void>((resolve, reject) => {
-        const ws = new WebSocket(`ws://${location.host}/ws`);
-        ws.onopen = () => {
-          // Master and blackout are live controls, not part of the show, so
-          // reset them too.
-          ws.send(JSON.stringify({ type: 'new_show', name }));
-          ws.send(JSON.stringify({ type: 'set_master', value: 1 }));
-          ws.send(JSON.stringify({ type: 'set_blackout', on: false }));
-          setTimeout(() => {
-            ws.close();
-            resolve();
-          }, 300);
-        };
-        ws.onerror = () => reject(new Error('websocket failed'));
-      }),
-    name,
-  );
-  await expect(page.locator('.cues li')).toHaveCount(0);
+  await freshShow(page, info.project.name);
 });
 
 const light = (page: Page, id: string) => page.locator(`[data-light="${id}"]`);
@@ -60,7 +37,7 @@ async function recordTwoCues(page: Page) {
 
   // Cue 2: color lights off, fresnels at half.
   await page.getByRole('button', { name: 'Off', exact: true }).click();
-  await page.getByRole('button', { name: 'Fresnels', exact: true }).click();
+  await page.getByRole('button', { name: 'White lights', exact: true }).click();
   await setBrightness(page, 0.5);
   await expectLevel(page, 'fresnel-l', 0.5);
   await page.locator('.cue-name').fill('Speaker');

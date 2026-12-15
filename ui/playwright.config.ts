@@ -27,7 +27,7 @@ export default defineConfig({
     { name: 'webkit', use: { ...devices['Desktop Safari'], viewport: { width: 1500, height: 950 } } },
   ],
   webServer: {
-    command: `cargo run -q -p server -- --sim --port ${port} --data-dir "${dataDir}" --ui ui/dist`,
+    command: `cargo run -q -p server -- --sim --port ${port} --data-dir "${dataDir}" --ui ui/dist --lan 127.0.0.2`,
     cwd: '..',
     url: `http://127.0.0.1:${port}/`,
     timeout: 300_000,

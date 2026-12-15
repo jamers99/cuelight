@@ -95,6 +95,7 @@ const SERVER_COMMANDS: &[&str] = &[
 
 /// Server commands a phone or tablet may not send.
 const LAPTOP_ONLY: &[&str] = &[
+    "set_output",
     "set_agents",
     "new_agent_token",
     "set_remote",

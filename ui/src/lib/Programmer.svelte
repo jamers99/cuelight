@@ -4,26 +4,21 @@
   import { conn } from './connection.svelte';
   import { selection } from './selection.svelte';
   import { SWATCHES, css, fromHex, sameColor, toHex } from './color';
-  import type { Light, Rgb } from './types';
+  import { hasColor, quickPicks } from './lights';
+  import type { Rgb } from './types';
 
   const lights = $derived(conn.state?.show.lights ?? []);
+  const info = $derived(conn.state?.info ?? {});
   const selected = $derived(lights.filter((l) => selection.has(l.id)));
   const levels = $derived(conn.frame?.levels ?? {});
   const first = $derived(selected[0] ? levels[selected[0].id] : undefined);
-  const hasColor = (l: Light) => !/F-50Z|fresnel/i.test(l.fixture.model);
-  const anyColor = $derived(selected.some(hasColor));
+  const colorIds = $derived(selected.filter((l) => hasColor(l, info)).map((l) => l.id));
+  const anyColor = $derived(colorIds.length > 0);
   const liveCount = $derived(conn.state?.live.length ?? 0);
   const current = $derived(conn.state?.current ?? null);
+  const picks = $derived(quickPicks(lights, info));
 
   let cueName = $state('');
-
-  const groups = $derived([
-    { name: 'All', ids: lights.map((l) => l.id) },
-    { name: 'Fresnels', ids: lights.filter((l) => !hasColor(l)).map((l) => l.id) },
-    { name: 'Color lights', ids: lights.filter(hasColor).map((l) => l.id) },
-    { name: 'Left stand', ids: lights.filter((l) => l.x < 0.5).map((l) => l.id) },
-    { name: 'Right stand', ids: lights.filter((l) => l.x >= 0.5).map((l) => l.id) },
-  ]);
 
   function setIntensity(v: number) {
     if (!selected.length) return;
@@ -31,12 +26,11 @@
   }
 
   function setColor(color: Rgb) {
-    const ids = selected.filter(hasColor).map((l) => l.id);
-    if (!ids.length) return;
+    if (!colorIds.length) return;
     // Picking a color for a dark light also brings it up, which is what
     // people expect.
-    const dark = ids.filter((id) => (levels[id]?.intensity ?? 0) < 0.01);
-    conn.send({ type: 'set_live', lights: ids, color });
+    const dark = colorIds.filter((id) => (levels[id]?.intensity ?? 0) < 0.01);
+    conn.send({ type: 'set_live', lights: colorIds, color });
     if (dark.length) conn.send({ type: 'set_live', lights: dark, intensity: 1 });
   }
 
@@ -44,29 +38,28 @@
     conn.send({ type: 'record_cue', name: cueName.trim() || undefined });
     cueName = '';
   }
+
+  const isPicked = (ids: string[]) =>
+    ids.length > 0 && ids.length === selected.length && ids.every((id) => selection.has(id));
 </script>
 
 <section class="programmer panel">
   <div class="head">
-    <h2>Set up lights</h2>
+    <h2>Set lights</h2>
     <span class="muted count">
       {#if selected.length === 0}
-        Click lights on the stage (Shift-click for more)
+        Pick lights on the stage or with the buttons below
       {:else}
         {selected.length} picked: {selected.map((l) => l.name).join(', ')}
       {/if}
     </span>
   </div>
 
-  <div class="groups">
-    {#each groups as g}
-      <button
-        class:on={g.ids.length > 0 && g.ids.length === selected.length && g.ids.every((id) => selection.has(id))}
-        onclick={() => selection.set(g.ids)}
-        tabindex="-1">{g.name}</button
-      >
+  <div class="picks">
+    {#each picks as g}
+      <button class:on={isPicked(g.ids)} onclick={() => selection.set(g.ids)} tabindex="-1">{g.name}</button>
     {/each}
-    <button onclick={() => selection.clear()} disabled={!selected.length} tabindex="-1">None</button>
+    <button class="quiet" onclick={() => selection.clear()} disabled={!selected.length} tabindex="-1">None</button>
   </div>
 
   <div class="row">
@@ -81,34 +74,37 @@
       value={first?.intensity ?? 0}
       oninput={(e) => setIntensity(Number(e.currentTarget.value))}
     />
-    <span class="pct">{selected.length ? Math.round((first?.intensity ?? 0) * 100) + '%' : ''}</span>
+    <span class="pct num">{selected.length ? Math.round((first?.intensity ?? 0) * 100) + '%' : ''}</span>
     <button onclick={() => setIntensity(1)} disabled={!selected.length} tabindex="-1">Full</button>
     <button onclick={() => setIntensity(0)} disabled={!selected.length} tabindex="-1">Off</button>
   </div>
 
   <div class="row colors" class:disabled={!anyColor}>
     <span class="label">Color</span>
-    {#each SWATCHES as s}
-      <button
-        class="swatch"
-        class:on={!!first && anyColor && sameColor(first.color, s.color)}
-        style="background: {css(s.color)}"
-        title={s.name}
-        aria-label={s.name}
+    <div class="swatches">
+      {#each SWATCHES as s}
+        <button
+          class="swatch"
+          class:picked={!!first && anyColor && sameColor(first.color, s.color)}
+          style="background: {css(s.color)}"
+          title={s.name}
+          aria-label={s.name}
+          disabled={!anyColor}
+          onclick={() => setColor(s.color)}
+          tabindex="-1"
+        ></button>
+      {/each}
+      <input
+        type="color"
+        title="Any color"
+        aria-label="Any color"
         disabled={!anyColor}
-        onclick={() => setColor(s.color)}
-        tabindex="-1"
-      ></button>
-    {/each}
-    <input
-      type="color"
-      title="Any color"
-      disabled={!anyColor}
-      value={first ? toHex(first.color) : '#ffffff'}
-      oninput={(e) => setColor(fromHex(e.currentTarget.value))}
-    />
+        value={first ? toHex(first.color) : '#ffffff'}
+        oninput={(e) => setColor(fromHex(e.currentTarget.value))}
+      />
+    </div>
     {#if selected.length && !anyColor}
-      <span class="muted small">Fresnels are white only</span>
+      <span class="muted small">These lights are white only</span>
     {/if}
   </div>
 
@@ -126,7 +122,7 @@
       tabindex="-1"
       title="Save these changes into the live cue">Update cue {current !== null ? current + 1 : ''}</button
     >
-    <button onclick={() => conn.send({ type: 'clear_live' })} disabled={liveCount === 0} tabindex="-1">
+    <button class="quiet" onclick={() => conn.send({ type: 'clear_live' })} disabled={liveCount === 0} tabindex="-1">
       Undo live changes{liveCount ? ` (${liveCount})` : ''}
     </button>
   </div>
@@ -134,48 +130,46 @@
 
 <style>
   .programmer {
-    padding: 1rem;
+    padding: 16px;
     display: flex;
     flex-direction: column;
-    gap: 0.75rem;
+    gap: 14px;
   }
   .head {
     display: flex;
     align-items: baseline;
-    gap: 1rem;
+    gap: 12px;
+    min-width: 0;
   }
   .head h2 {
     margin: 0;
+    flex: none;
   }
   .count {
-    font-size: 0.9rem;
+    font-size: var(--fs-sm);
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  .groups {
+  .picks {
     display: flex;
     flex-wrap: wrap;
-    gap: 0.35rem;
+    gap: 6px;
   }
-  .groups button {
-    padding: 0.3em 0.75em;
-    font-size: 0.9rem;
-  }
-  .groups button.on {
-    border-color: var(--accent);
-    color: #b8cdff;
+  .picks button {
+    min-height: 28px;
+    font-size: var(--fs-sm);
   }
   .row {
     display: flex;
     align-items: center;
-    gap: 0.5rem;
+    gap: 8px;
     flex-wrap: wrap;
   }
   .row label,
   .label {
-    width: 5.5rem;
-    color: var(--muted);
+    width: 80px;
+    color: var(--text-2);
   }
   #brightness {
     flex: 1;
@@ -184,29 +178,40 @@
   .pct {
     width: 3rem;
     text-align: right;
-    font-variant-numeric: tabular-nums;
+  }
+  .swatches {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
   }
   .swatch {
-    width: 2rem;
-    height: 2rem;
+    width: 28px;
+    height: 28px;
+    min-height: 0;
     padding: 0;
     border-radius: 50%;
-    border: 2px solid #00000066;
+    box-shadow: inset 0 0 0 1px #0006;
   }
-  .swatch.on {
-    outline: 3px solid var(--accent);
+  .swatch:hover:not(:disabled) {
+    background: inherit;
+    transform: scale(1.08);
+  }
+  .swatch.picked {
+    outline: 2px solid var(--text);
     outline-offset: 2px;
   }
   input[type='color'] {
-    width: 2.6rem;
-    height: 2rem;
-    padding: 0.1rem;
+    width: 36px;
+    height: 28px;
+    min-height: 0;
+    padding: 2px;
   }
   .colors.disabled .swatch {
-    opacity: 0.25;
+    opacity: 0.2;
   }
   .small {
-    font-size: 0.85rem;
+    font-size: var(--fs-sm);
   }
   .cue-name {
     flex: 1;

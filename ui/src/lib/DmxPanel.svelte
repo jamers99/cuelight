@@ -1,10 +1,12 @@
 <script lang="ts">
   // Raw channel values, for checking addresses.
   import { conn } from './connection.svelte';
+  import { ownerOf } from './lights';
 
   const lights = $derived(conn.state?.show.lights ?? []);
+  const info = $derived(conn.state?.info ?? {});
   function owner(ch: number) {
-    return lights.find((l) => ch >= l.address && ch < l.address + 9)?.name ?? '';
+    return ownerOf(ch, lights, info)?.name ?? 'Not used';
   }
 </script>
 
@@ -22,7 +24,7 @@
 
 <style>
   .dmx {
-    padding: 1rem;
+    padding: 16px;
   }
   .grid {
     display: grid;
@@ -30,8 +32,8 @@
     gap: 4px;
   }
   .cell {
-    background: var(--panel-2);
-    border-radius: 6px;
+    background: var(--surface-2);
+    border-radius: 4px;
     padding: 0.2rem 0.3rem;
     display: flex;
     flex-direction: column;
@@ -39,10 +41,10 @@
     font-variant-numeric: tabular-nums;
   }
   .cell.lit {
-    background: #23304a;
+    background: var(--accent-soft);
   }
   .ch {
-    font-size: 0.7rem;
+    font-size: 11px;
     color: var(--muted);
   }
   .v {

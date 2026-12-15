@@ -1,17 +1,35 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { conn } from './lib/connection.svelte';
+  import { dialogs } from './lib/dialogs.svelte';
   import { hotkeyFor, isTyping } from './lib/keys';
   import TopBar from './lib/TopBar.svelte';
   import Stage from './lib/Stage.svelte';
+  import Playback from './lib/Playback.svelte';
   import CueList from './lib/CueList.svelte';
   import LivePanel from './lib/LivePanel.svelte';
   import Programmer from './lib/Programmer.svelte';
   import DmxPanel from './lib/DmxPanel.svelte';
+  import Patch from './lib/Patch.svelte';
+  import ConnectPanel from './lib/ConnectPanel.svelte';
+  import JoinScreen from './lib/JoinScreen.svelte';
+  import PhoneLayout from './lib/PhoneLayout.svelte';
+  import Dialog from './lib/Dialog.svelte';
 
   let showDmx = $state(false);
+  let view = $state<'cues' | 'fixtures'>('cues');
+  let connectOpen = $state(false);
+  let width = $state(1200);
   const showMode = $derived(conn.meta?.show_mode ?? false);
   const meta = $derived(conn.meta);
+  const phone = $derived(width < 700);
+  const laptop = $derived(!!conn.session && !conn.remote);
+  const agentBusy = $derived(laptop && !!meta?.agents.on && !!meta?.agents.busy);
+
+  // Show mode is for running the show, so it always shows the cues.
+  $effect(() => {
+    if (showMode) view = 'cues';
+  });
 
   onMount(() => conn.start());
 
@@ -20,6 +38,7 @@
   // Space is GO. Handle it before any focused button can, on key down and key
   // up, so a focused button never gets pressed by it too.
   function onKeyDown(e: KeyboardEvent) {
+    if (dialogs.open || connectOpen || !conn.state) return;
     const action = hotkeyFor(e);
     if (!action) {
       // A held-down Space outside a text box still mustn't press buttons.
@@ -47,54 +66,75 @@
   }
 
   function onKeyUp(e: KeyboardEvent) {
+    if (dialogs.open || connectOpen) return;
     if (isSpace(e) && !isTyping(e.target)) e.preventDefault();
   }
 </script>
 
-<svelte:window onkeydowncapture={onKeyDown} onkeyupcapture={onKeyUp} />
+<svelte:window bind:innerWidth={width} onkeydowncapture={onKeyDown} onkeyupcapture={onKeyUp} />
 
-<div class="app" class:show-mode={showMode}>
-  <TopBar bind:showDmx />
+{#if conn.needsCode}
+  <JoinScreen />
+{:else if phone && conn.state}
+  <PhoneLayout />
+{:else}
+  <div class="app" class:show-mode={showMode}>
+    <TopBar bind:showDmx bind:view onconnect={laptop ? () => (connectOpen = true) : undefined} />
 
-  {#if meta?.resumed}
-    <div class="banner warn" role="status">
-      <span>{meta.resumed}</span>
-      <button onclick={() => conn.send({ type: 'dismiss_resumed' })}>OK, carry on</button>
-      <button onclick={() => conn.send({ type: 'start_from_top' })}>Fade out and start from the top</button>
-    </div>
-  {/if}
-  {#if meta?.last_save_error}
-    <div class="banner bad" role="alert">{meta.last_save_error}</div>
-  {/if}
-  {#if meta?.show_mode_problem}
-    <div class="banner warn" role="status">{meta.show_mode_problem}. Keep an eye on the screen lock.</div>
-  {/if}
-  {#if conn.error}
-    <div class="toast" role="alert">{conn.error}</div>
-  {/if}
-
-  {#if !conn.state}
-    <div class="loading muted">Connecting to the engine…</div>
-  {:else}
-    <main>
-      <div class="left">
-        <section class="stage-wrap panel">
-          <Stage editable={!showMode} />
-        </section>
-        <LivePanel />
-        {#if !showMode}
-          <Programmer />
-        {/if}
-        {#if showDmx && !showMode}
-          <DmxPanel />
-        {/if}
+    {#if meta?.resumed}
+      <div class="banner warn" role="status">
+        <span>{meta.resumed}</span>
+        <button onclick={() => conn.send({ type: 'dismiss_resumed' })}>OK, carry on</button>
+        <button class="quiet" onclick={() => conn.send({ type: 'start_from_top' })}>Fade out and start from the top</button>
       </div>
-      <div class="right">
-        <CueList editable={!showMode} />
+    {/if}
+    {#if meta?.last_save_error}
+      <div class="banner bad" role="alert">{meta.last_save_error}</div>
+    {/if}
+    {#if meta?.show_mode_problem}
+      <div class="banner warn" role="status">{meta.show_mode_problem}. Keep an eye on the screen lock.</div>
+    {/if}
+    {#if agentBusy}
+      <div class="banner info" role="status" data-testid="agent-busy">
+        <span>An agent is changing the show{meta?.agents.activity[0] ? `: ${meta.agents.activity[0].text}` : '.'}</span>
+        <button onclick={() => conn.send({ type: 'set_agents', on: false })}>Stop agents</button>
       </div>
-    </main>
-  {/if}
-</div>
+    {/if}
+
+    {#if !conn.state}
+      <div class="loading muted">Connecting to the lights…</div>
+    {:else if view === 'fixtures' && !showMode}
+      <Patch />
+    {:else}
+      <main>
+        <div class="left">
+          <section class="stage-wrap panel">
+            <Stage mode={showMode ? 'view' : 'pick'} />
+          </section>
+          <LivePanel />
+          {#if !showMode}
+            <Programmer />
+          {/if}
+          {#if showDmx && !showMode}
+            <DmxPanel />
+          {/if}
+        </div>
+        <div class="right">
+          <Playback />
+          <CueList editable={!showMode} />
+        </div>
+      </main>
+    {/if}
+  </div>
+{/if}
+
+{#if conn.error}
+  <div class="toast" role="alert">{conn.error}</div>
+{/if}
+{#if connectOpen && laptop}
+  <ConnectPanel onclose={() => (connectOpen = false)} />
+{/if}
+<Dialog />
 
 <style>
   .app {
@@ -107,55 +147,75 @@
     min-height: 0;
     display: grid;
     grid-template-columns: minmax(0, 1.7fr) minmax(22rem, 1fr);
-    gap: 0.8rem;
-    padding: 0.8rem;
+    gap: var(--gap);
+    padding: var(--gap);
   }
   .left,
   .right {
     display: flex;
     flex-direction: column;
-    gap: 0.8rem;
+    gap: var(--gap);
     min-height: 0;
     overflow-y: auto;
   }
   .stage-wrap {
-    padding: 0.4rem;
+    padding: 6px;
   }
   .loading {
     margin: auto;
-    font-size: 1.2rem;
+    font-size: var(--fs-lg);
   }
   .banner {
     display: flex;
     align-items: center;
-    gap: 0.8rem;
-    padding: 0.6rem 1rem;
+    gap: 12px;
+    padding: 8px 16px;
     border-bottom: 1px solid var(--line);
+    font-size: var(--fs-sm);
   }
   .banner span {
     flex: 1;
   }
   .banner.warn {
-    background: #3a2c10;
+    background: var(--warn-soft);
+    color: var(--warn);
   }
   .banner.bad {
-    background: #3d1517;
+    background: var(--danger-soft);
+    color: #ff9a9d;
+  }
+  .banner.info {
+    background: var(--accent-soft);
+    color: var(--accent);
+  }
+  .banner button {
+    color: var(--text);
   }
   .toast {
     position: fixed;
-    bottom: 1.2rem;
+    bottom: 20px;
     left: 50%;
     transform: translateX(-50%);
-    background: #3d1517;
+    background: var(--surface-2);
     border: 1px solid var(--danger);
-    padding: 0.7rem 1.1rem;
-    border-radius: 10px;
-    z-index: 50;
-    box-shadow: 0 10px 30px #0008;
+    color: var(--text);
+    padding: 10px 16px;
+    border-radius: var(--radius);
+    z-index: 120;
+    max-width: calc(100% - 32px);
+    box-shadow: 0 8px 24px #0006;
   }
-  @media (max-width: 900px) {
+  @media (max-width: 1000px) {
     main {
       grid-template-columns: 1fr;
+      overflow-y: auto;
+    }
+    .left,
+    .right {
+      overflow: visible;
+    }
+    .right {
+      order: -1;
     }
   }
 </style>

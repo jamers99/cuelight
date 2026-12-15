@@ -24,6 +24,31 @@ export interface Light {
   address: number;
   x: number;
   y: number;
+  group?: string;
+}
+
+/** What a light can do, worked out from its fixture file. */
+export interface LightInfo {
+  channels: number;
+  has_dimmer: boolean;
+  has_color: boolean;
+  known: boolean;
+}
+
+export interface ModeSummary {
+  name: string;
+  channels: number;
+  has_dimmer: boolean;
+  has_color: boolean;
+}
+
+/** A fixture in the library, from GET /api/fixtures. */
+export interface FixtureSummary {
+  manufacturer: string;
+  model: string;
+  kind: string;
+  built_in: boolean;
+  modes: ModeSummary[];
 }
 
 export interface Scene {
@@ -58,6 +83,8 @@ export interface State {
   live: string[];
   can_undo: boolean;
   can_redo: boolean;
+  info: Record<string, LightInfo>;
+  patch_problems: string[];
 }
 
 export interface OutputStatus {
@@ -78,6 +105,38 @@ export interface Meta {
   last_save_error: string | null;
   resumed: string | null;
   shows: string[];
+  agents: AgentsMeta;
+  remote: RemoteMeta;
+}
+
+export interface Activity {
+  at: number;
+  text: string;
+}
+
+export interface AgentsMeta {
+  on: boolean;
+  url: string | null;
+  token: string | null;
+  connect_command: string | null;
+  busy: boolean;
+  activity: Activity[];
+}
+
+export interface RemoteMeta {
+  on: boolean;
+  urls: string[];
+  join_code: string | null;
+  devices: number;
+  problem: string | null;
+  locked_out: boolean;
+}
+
+/** GET /api/session: is this screen a phone or tablet, and has it joined? */
+export interface SessionInfo {
+  remote: boolean;
+  paired: boolean;
+  remote_on: boolean;
 }
 
 export interface SimLight {
@@ -109,7 +168,7 @@ export type ServerMessage =
 export type Command =
   | { type: 'go' }
   | { type: 'back' }
-  | { type: 'goto_cue'; index: number }
+  | { type: 'goto_cue'; index: number; fade?: number }
   | { type: 'set_master'; value: number }
   | { type: 'set_blackout'; on: boolean }
   | { type: 'set_live'; lights: string[]; intensity?: number; color?: Rgb }
@@ -131,4 +190,31 @@ export type Command =
   | { type: 'set_output'; output: OutputKind }
   | { type: 'set_show_mode'; on: boolean }
   | { type: 'dismiss_resumed' }
-  | { type: 'start_from_top' };
+  | { type: 'start_from_top' }
+  | {
+      type: 'add_light';
+      manufacturer: string;
+      model: string;
+      mode: string;
+      name?: string;
+      address?: number;
+      count?: number;
+      group?: string;
+      x?: number;
+      y?: number;
+    }
+  | {
+      type: 'update_light';
+      id: string;
+      name?: string;
+      address?: number;
+      mode?: string;
+      group?: string;
+      x?: number;
+      y?: number;
+    }
+  | { type: 'remove_light'; id: string }
+  | { type: 'set_agents'; on: boolean }
+  | { type: 'new_agent_token' }
+  | { type: 'set_remote'; on: boolean }
+  | { type: 'forget_devices' };

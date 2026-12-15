@@ -20,6 +20,8 @@ Usage: simple-lights [options]
   --data-dir DIR      Where shows and settings live (default ~/.local/share/simple-lights)
   --ui DIR            Built screens to serve (default: ui/dist)
   --dev               Also accept the Vite dev server (npm run dev) on port 5173
+  --lan IP            Address phones and tablets use (repeat for more;
+                      default: this computer's Wi-Fi and wired addresses)
   -h, --help          Show this help
 ";
 
@@ -50,6 +52,13 @@ fn parse(args: &[String]) -> Result<Config, String> {
             "--data-dir" => config.data_dir = PathBuf::from(value(&mut i, "--data-dir")?),
             "--ui" => config.ui_dir = Some(PathBuf::from(value(&mut i, "--ui")?)),
             "--dev" => config.dev = true,
+            "--lan" => {
+                let v = value(&mut i, "--lan")?;
+                let ip = v
+                    .parse()
+                    .map_err(|_| format!("--lan {v} isn't an IP address"))?;
+                config.lan_addrs.get_or_insert_with(Vec::new).push(ip);
+            }
             "-h" | "--help" => return Err(String::new()),
             other => return Err(format!("unknown option {other}")),
         }

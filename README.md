@@ -25,6 +25,41 @@ The full plan is in [docs/PLAN.md](docs/PLAN.md). The name is a placeholder.
 - **Simulator or ENTTEC**: switch with the pill at the top right. It
   remembers which one you picked.
 
+## Setting up lights
+
+The **Fixtures** tab lists every light with its DMX channels. Search QLC+'s
+fixture library (about 1,700 lights) by maker or model, pick a mode, say how
+many, and add them. The app picks free channels, or you can give a start
+channel. It refuses lights that overlap or run past channel 512. Drag lights on
+the stage to place them, and give them a group so they can be picked together.
+
+## Phones and tablets
+
+The laptop stays plugged into the ENTTEC. Press **Connect** at the top right
+and turn on **Phones and tablets**. Scan the QR code on the same Wi-Fi, or open
+the address shown and type the 6-digit code. Joined devices can run cues, set
+lights and use blackout, but only the laptop can switch the output or change the
+agent and remote settings. Turn it off, or press **Forget them**, to send everyone away.
+
+By default the app listens on this computer's Wi-Fi and wired addresses. Use
+`--lan IP` (more than once if needed) to pick the address yourself.
+
+## AI agents
+
+Agents are for setup, like "make a show for a Christmas event with these
+lights". In **Connect**, turn on **AI agents** and copy the command. On the
+same laptop:
+
+```sh
+claude mcp add --transport http lights http://127.0.0.1:7700/mcp --header "Authorization: Bearer TOKEN"
+```
+
+The agent can read the show, add and place lights, set lights, and record or
+edit cues. In show mode it can only read. While an agent is changing things a
+banner shows at the top with a **Stop agents** button, and every change can be
+undone. The endpoint only answers on 127.0.0.1, and **New token** cuts off
+anything that had the old one.
+
 ## Run it
 
 You need Rust and Node 22.
@@ -42,7 +77,8 @@ cargo run -p app
 Shows are kept in `~/.local/share/simple-lights/shows/`.
 
 Options for `cargo run -p server --`: `--enttec` or `--sim` to pick the output,
-`--enttec-port /dev/ttyUSB0`, `--port`, `--show PATH`, `--data-dir DIR`, `--dev`.
+`--enttec-port /dev/ttyUSB0`, `--port`, `--show PATH`, `--data-dir DIR`,
+`--lan IP`, `--ui DIR`, `--dev`.
 
 If the window is blank on an NVIDIA laptop, start it with
 `WEBKIT_DISABLE_DMABUF_RENDERER=1`.
@@ -91,9 +127,19 @@ npm run e2e                      # Playwright, Chromium and WebKit (after npm ru
 - `crates/dmx-output`: the ENTTEC Pro message, finding the box, and a sender
   thread that resends about 40 times a second and reconnects after an unplug.
 - `crates/dmx-test`: a small command that turns one channel up.
-- `crates/engine`: fixtures (QLC+ `.qxf` files), the show, scenes, cues, fades,
-  master, blackout, undo. No IO, no clock: time is passed in.
+- `crates/engine`: fixtures (QLC+ `.qxf` files and the bundled library), the
+  patch, the show, scenes, cues, fades, master, blackout, undo. No IO, no
+  clock: time is passed in.
 - `crates/server`: runs the engine at 40 Hz, sends to the output, serves the
-  screens and a WebSocket on 127.0.0.1, autosaves and handles crash resume.
+  screens and a WebSocket, the agents' MCP endpoint at `/mcp`, the phone join
+  page and QR code, autosaves and handles crash resume.
 - `crates/app`: the Tauri window. It runs the server inside the app.
-- `ui`: the Svelte 5 screens.
+- `ui`: the Svelte 5 screens. Under 700 px wide it shows the phone layout.
+- `scripts/update-fixtures.sh`: refreshes the bundled fixture library from
+  QLC+.
+
+## Credits
+
+The fixture library and two fixture files come from
+[QLC+](https://github.com/mcallegari/qlcplus) (Apache 2.0). See
+`crates/engine/fixtures/README.md`.

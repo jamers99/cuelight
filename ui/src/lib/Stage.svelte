@@ -5,16 +5,27 @@
   // stays smooth in Tauri's WebKit.
   import { conn } from './connection.svelte';
   import { selection } from './selection.svelte';
+  import { hasColor, groupNames } from './lights';
   import type { Light, SimLight } from './types';
 
-  let { editable = true }: { editable?: boolean } = $props();
+  // pick: click to pick lights. place: drag lights to move them (setup).
+  // view: look only (show mode).
+  let { mode = 'pick' }: { mode?: 'pick' | 'place' | 'view' } = $props();
+  const editable = $derived(mode !== 'view');
 
   const W = 1000;
   const H = 540;
   const FLOOR_TOP = 30;
   const FLOOR_BOTTOM = 400;
 
-  const lights = $derived(conn.state?.show.lights ?? []);
+  const stateLights = $derived(conn.state?.show.lights ?? []);
+  const info = $derived(conn.state?.info ?? {});
+  // While dragging, the light follows the pointer before the engine hears.
+  let dragging = $state<{ id: string; x: number; y: number; moved: boolean } | null>(null);
+  const lights = $derived(
+    dragging ? stateLights.map((l) => (l.id === dragging!.id ? { ...l, x: dragging!.x, y: dragging!.y } : l)) : stateLights,
+  );
+  let svgEl = $state<SVGSVGElement | null>(null);
   const sims = $derived(new Map((conn.frame?.lights ?? []).map((s) => [s.id, s])));
   const live = $derived(new Set(conn.state?.live ?? []));
 
@@ -26,8 +37,36 @@
     return { x: l.x * W, y: FLOOR_TOP + l.y * (FLOOR_BOTTOM - FLOOR_TOP) + 50 };
   }
 
-  function isFresnel(l: Light) {
-    return /F-50Z|fresnel/i.test(l.fixture.model);
+  const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
+
+  function toStage(e: PointerEvent) {
+    const m = svgEl?.getScreenCTM();
+    if (!svgEl || !m) return null;
+    const pt = new DOMPoint(e.clientX, e.clientY).matrixTransform(m.inverse());
+    return {
+      x: clamp(pt.x / W, 0.03, 0.97),
+      y: clamp((pt.y - 50 - FLOOR_TOP) / (FLOOR_BOTTOM - FLOOR_TOP), 0, 1),
+    };
+  }
+
+  function down(e: PointerEvent, l: Light) {
+    if (mode !== 'place' || e.button !== 0) return;
+    (e.currentTarget as Element).setPointerCapture(e.pointerId);
+    dragging = { id: l.id, x: l.x, y: l.y, moved: false };
+  }
+
+  function move(e: PointerEvent) {
+    if (!dragging) return;
+    const p = toStage(e);
+    if (p) dragging = { ...dragging, ...p, moved: true };
+  }
+
+  function up() {
+    const d = dragging;
+    dragging = null;
+    if (d?.moved) {
+      conn.send({ type: 'update_light', id: d.id, x: Math.round(d.x * 1000) / 1000, y: Math.round(d.y * 1000) / 1000 });
+    }
   }
 
   function rgb(s: SimLight) {
@@ -36,11 +75,19 @@
 
   function pick(e: MouseEvent, id: string) {
     if (!editable) return;
-    selection.toggle(id, e.shiftKey || e.ctrlKey || e.metaKey);
+    if (mode === 'place') selection.set([id]);
+    else selection.toggle(id, e.shiftKey || e.ctrlKey || e.metaKey);
   }
+
+  // One bar per group, drawn under its lights.
+  const bars = $derived(
+    groupNames(lights)
+      .map((g) => lights.filter((l) => l.group === g))
+      .filter((ls) => ls.length > 1),
+  );
 </script>
 
-<svg viewBox="0 0 {W} {H}" class="stage" role="img" aria-label="Stage view">
+<svg bind:this={svgEl} viewBox="0 0 {W} {H}" class="stage" class:placing={mode === 'place'} role="img" aria-label="Stage view">
   <defs>
     {#each lights as l (l.id)}
       {@const s = sim(l.id)}
@@ -66,31 +113,23 @@
   <g style="mix-blend-mode: screen">
     {#each lights as l (l.id)}
       {@const p = pos(l)}
-      {@const fres = isFresnel(l)}
+      {@const wide = !hasColor(l, info)}
       <ellipse
         cx={p.x + (0.5 - l.x) * 120}
-        cy={p.y - 190}
-        rx={fres ? 150 : 95}
-        ry={fres ? 150 : 120}
+        cy={Math.max(FLOOR_TOP + 110, p.y - 190)}
+        rx={wide ? 150 : 95}
+        ry={wide ? 150 : 120}
         fill="url(#pool-{l.id})"
         class:strobe={sim(l.id).strobe}
       />
     {/each}
   </g>
 
-  <!-- Stands -->
-  {#each [0, 1] as side}
-    {@const group = lights.filter((l) => (side === 0 ? l.x < 0.5 : l.x >= 0.5))}
-    {#if group.length}
-      {@const xs = group.map((l) => l.x * W)}
-      <line
-        x1={Math.min(...xs) - 30}
-        x2={Math.max(...xs) + 30}
-        y1={pos(group[0]).y}
-        y2={pos(group[0]).y}
-        class="bar"
-      />
-    {/if}
+  <!-- Stands or bars, one per group -->
+  {#each bars as group}
+    {@const xs = group.map((l) => l.x * W)}
+    {@const y = group.reduce((sum, l) => sum + pos(l).y, 0) / group.length}
+    <line x1={Math.min(...xs) - 30} x2={Math.max(...xs) + 30} y1={y} y2={y} class="bar" />
   {/each}
 
   <!-- The lights -->
@@ -102,11 +141,16 @@
       class="light"
       class:selected={selection.has(l.id)}
       class:editable
+      class:dragging={dragging?.id === l.id}
       data-light={l.id}
       data-intensity={s.intensity.toFixed(3)}
       data-color="{s.r},{s.g},{s.b}"
       transform="translate({p.x} {p.y})"
       onclick={(e) => pick(e, l.id)}
+      onpointerdown={(e) => down(e, l)}
+      onpointermove={move}
+      onpointerup={up}
+      onpointercancel={() => (dragging = null)}
       role="button"
       tabindex="-1"
       aria-label={l.name}
@@ -134,9 +178,12 @@
     display: block;
     user-select: none;
   }
+  .placing {
+    touch-action: none;
+  }
   .floor {
-    fill: #14161c;
-    stroke: #262b36;
+    fill: #121317;
+    stroke: var(--line);
   }
   .label {
     fill: var(--muted);
@@ -146,32 +193,38 @@
     text-transform: uppercase;
   }
   .bar {
-    stroke: #3a4050;
-    stroke-width: 6;
+    stroke: #2c3038;
+    stroke-width: 5;
     stroke-linecap: round;
   }
   .light.editable {
     cursor: pointer;
   }
+  .placing .light {
+    cursor: grab;
+  }
+  .light.dragging {
+    cursor: grabbing;
+  }
   .ring {
-    fill: #0b0c10;
-    stroke: #3a4050;
+    fill: #0b0c0f;
+    stroke: #30343c;
     stroke-width: 2;
   }
   .light.selected .ring {
     stroke: var(--accent);
-    stroke-width: 4;
+    stroke-width: 3;
   }
   .lens {
     stroke: #00000055;
   }
   .live-dot {
     fill: var(--warn);
-    stroke: #0b0c10;
+    stroke: #0b0c0f;
     stroke-width: 2;
   }
   .name {
-    fill: var(--text);
+    fill: var(--text-2);
     font-size: 14px;
     text-anchor: middle;
   }

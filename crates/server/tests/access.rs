@@ -440,6 +440,13 @@ async fn phones_join_with_the_code() {
     send(&mut phone, json!({"type": "set_agents", "on": true})).await;
     let err = next_of(&mut phone, "error").await;
     assert!(err["message"].as_str().unwrap().contains("only the laptop"));
+    send(
+        &mut phone,
+        json!({"type": "set_output", "output": "enttec"}),
+    )
+    .await;
+    let err = next_of(&mut phone, "error").await;
+    assert!(err["message"].as_str().unwrap().contains("only the laptop"));
 
     // Fixture search needs the cookie too.
     assert_eq!(
