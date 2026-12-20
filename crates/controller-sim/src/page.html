@@ -28,6 +28,7 @@
     touch-action: none;
     user-select: none;
     -webkit-user-select: none;
+    -webkit-touch-callout: none;
   }
   header { text-align: center; }
   h1 { font-size: 16px; font-weight: 600; margin: 0; }
@@ -61,6 +62,7 @@
   }
   .pad.lit, .button.lit { box-shadow: 0 0 10px -2px var(--glow); }
   .pad:active, .pad.down, .button.down { transform: scale(0.94); }
+  .pad.down, .button.down { border-color: var(--text); }
   .pad .light { position: absolute; inset: 0; border-radius: 5px; background: var(--color); opacity: var(--level); }
   .pad.pulse .light { animation: pulse var(--speed) ease-in-out infinite; }
   .pad.blink .light { animation: blink var(--speed) steps(1) infinite; }
@@ -80,7 +82,32 @@
     width: 28px;
     accent-color: #c9ced6;
   }
-  .fader span { font-size: 10px; color: var(--muted); }
+  .fader span { font-size: 10px; color: var(--muted); white-space: nowrap; }
+  .pad .cap {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    font-size: 10px;
+    font-weight: 600;
+    color: #f2f4f7;
+    text-shadow: 0 1px 2px #000, 0 0 3px #000;
+    pointer-events: none;
+  }
+  .button.lit { color: #111316; }
+  #help {
+    width: min(100%, 560px);
+    background: var(--body);
+    border: 1px solid var(--edge);
+    border-radius: 14px;
+    padding: 12px 16px;
+  }
+  #help[hidden] { display: none; }
+  #help h2 { font-size: 13px; font-weight: 600; margin: 0 0 6px; }
+  #help ul { margin: 0; padding-left: 18px; }
+  #help li { margin: 3px 0; }
+  #help li b { font-weight: 600; }
+  #help p { margin: 8px 0 0; color: var(--muted); font-size: 12px; }
   footer { color: var(--muted); font-size: 12px; max-width: 560px; text-align: center; }
 </style>
 </head>
@@ -90,7 +117,12 @@
   <div id="status">Connecting…</div>
 </header>
 <div id="device"></div>
-<footer>Pads and buttons press while held. The lights show what the lighting app sends back, just like the real controller.</footer>
+<section id="help" hidden>
+  <h2>How it works in the lighting app</h2>
+  <ul id="help-list"></ul>
+  <p>A fader only takes over once it reaches the level it controls, so touching one never makes a light jump.</p>
+</section>
+<footer>Pads and buttons press while held. On a touch screen, use more than one finger: hold Shift with one and press with another. Hover over a control to see what it does. The lights show what the lighting app sends back, just like the real controller.</footer>
 <script>
 (async () => {
   const profile = await (await fetch('/profile')).json();
@@ -103,12 +135,60 @@
   device.style.gridTemplateColumns = `repeat(${cols}, 1fr)`;
   device.style.gridTemplateRows = `repeat(${rows}, auto)`;
 
+  // The profile's own help, shown under the controller.
+  const help = profile.help || [];
+  if (help.length) {
+    const list = document.getElementById('help-list');
+    for (const h of help) {
+      const li = document.createElement('li');
+      const b = document.createElement('b');
+      b.textContent = h.label + ': ';
+      li.append(b, h.text);
+      list.append(li);
+    }
+    document.getElementById('help').hidden = false;
+  }
+
+  // What a control does, short (drawn on it) and long (on hover).
+  const cuesPerPage = profile.controls.filter((c) => c.action && typeof c.action === 'object' && 'cue' in c.action).length;
+  const says = (action) => {
+    if (!action) return { short: '', long: 'Not used' };
+    if (typeof action === 'string') {
+      return {
+        go: { short: 'GO', long: 'GO: play the next cue' },
+        back: { short: 'Back', long: 'Back: go to the cue before' },
+        clear_live: { short: 'Clear', long: 'Clear live: drop the live changes' },
+        blackout: { short: 'Black', long: 'Blackout on or off' },
+        shift: { short: 'Shift', long: 'Shift: hold it and press light buttons to pick more than one' },
+        previous_page: { short: '◀ Cues', long: `Previous ${cuesPerPage} cues` },
+        next_page: { short: 'Cues ▶', long: `Next ${cuesPerPage} cues` },
+        master: { short: 'Master', long: 'Master level' },
+      }[action] || { short: '', long: action };
+    }
+    if ('cue' in action) return { short: String(action.cue), long: `Cue ${action.cue} on this page of cues` };
+    if ('color' in action) return { short: '', long: `Color the picked lights ${action.color}` };
+    if ('pick_light' in action) return { short: `Pick ${action.pick_light}`, long: `Pick only light ${action.pick_light} for the color pads (hold Shift to add it)` };
+    if ('light_level' in action) return { short: `Light ${action.light_level}`, long: `Light ${action.light_level} level` };
+    return { short: '', long: '' };
+  };
+
   let socket = null;
   const send = (msg) => socket && socket.readyState === 1 && socket.send(JSON.stringify(msg));
   const byNote = new Map();
+  // Lets go of every held control, for when the page can't see the fingers
+  // lift: hidden, closed, or the window lost focus.
+  const releases = [];
+  const releaseAll = () => releases.forEach((release) => release());
+  window.addEventListener('blur', releaseAll);
+  window.addEventListener('pagehide', releaseAll);
+  document.addEventListener('visibilitychange', () => document.hidden && releaseAll());
+  // A long press on a touch screen would open a menu and let go of the
+  // button being held.
+  device.addEventListener('contextmenu', (e) => e.preventDefault());
 
   for (const c of profile.controls) {
     let el;
+    const what = says(c.action);
     if (c.kind === 'fader') {
       el = document.createElement('label');
       el.className = 'fader';
@@ -120,35 +200,43 @@
       input.setAttribute('aria-label', c.name);
       input.addEventListener('input', () => send({ type: 'fader', cc: c.cc, value: Number(input.value) }));
       const label = document.createElement('span');
-      label.textContent = c.name.replace(' fader', '').replace('Fader ', '');
+      label.textContent = what.short || c.name.replace(' fader', '').replace('Fader ', '');
+      el.title = `${c.name}: ${what.long}`;
       el.append(input, label);
     } else {
       el = document.createElement('button');
       el.className = c.kind;
-      el.title = c.name;
+      el.title = `${c.name}: ${what.long}`;
       el.setAttribute('aria-label', c.name);
       el.dataset.note = c.note;
       if (c.kind === 'pad') {
         const light = document.createElement('div');
         light.className = 'light';
-        el.append(light);
-      } else if (c.action === 'shift') {
-        el.textContent = 'Shift';
+        const cap = document.createElement('span');
+        cap.className = 'cap';
+        cap.textContent = what.short;
+        el.append(light, cap);
+      } else {
+        el.textContent = what.short;
       }
-      let held = false;
+      // Each control remembers the finger (or mouse) holding it, so several
+      // can be held at once on a touch screen, like Shift and a light button.
+      let heldBy = null;
       const down = (e) => {
         e.preventDefault();
-        if (held) return;
-        held = true;
+        if (heldBy !== null) return;
+        heldBy = e.pointerId;
         el.classList.add('down');
         send({ type: 'press', note: c.note });
       };
-      const up = () => {
-        if (!held) return;
-        held = false;
+      const release = () => {
+        if (heldBy === null) return;
+        heldBy = null;
         el.classList.remove('down');
         send({ type: 'release', note: c.note });
       };
+      const up = (e) => heldBy === e.pointerId && release();
+      releases.push(release);
       el.addEventListener('pointerdown', down);
       el.addEventListener('pointerup', up);
       el.addEventListener('pointerleave', up);

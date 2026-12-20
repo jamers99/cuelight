@@ -185,19 +185,6 @@
             show from its pads and faders.
           </p>
         {/if}
-        {#if conn.meta.controller_help.length}
-          <details>
-            <summary class="small">What the pads and faders do</summary>
-            <ul class="small">
-              {#each conn.meta.controller_help as h}
-                <li><strong>{h.label}:</strong> {h.text}</li>
-              {/each}
-            </ul>
-            <p class="muted small">
-              A fader only takes over once it reaches the level it controls, so touching one never makes a light jump.
-            </p>
-          </details>
-        {/if}
         {#if conn.meta.controllers.length > 1}
           <p class="muted small">Known controllers: {conn.meta.controllers.join(', ')}.</p>
         {/if}
@@ -339,16 +326,6 @@
   }
   h2 {
     margin: 4px 0 0;
-  }
-  .controller ul {
-    margin: 0.5rem 0;
-    padding-left: 1.1rem;
-  }
-  .controller li + li {
-    margin-top: 0.3rem;
-  }
-  .controller summary {
-    cursor: pointer;
   }
   .dot {
     display: inline-block;

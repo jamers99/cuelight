@@ -26,7 +26,7 @@ pub struct Profile {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub about: Option<String>,
     pub ports: Ports,
-    /// What the controls do, for the Connect panel.
+    /// What the controls do, shown under the on-screen controller.
     #[serde(default)]
     pub help: Vec<Help>,
     /// How to light each kind of control: action name, then state, then the
@@ -105,7 +105,8 @@ pub enum Action {
     ClearLive,
     /// Turns blackout on or off.
     Blackout,
-    /// Held with a pick-light button, clears the picked lights.
+    /// Held with a pick-light button, adds that light to the pick or takes
+    /// it out.
     Shift,
     PreviousPage,
     NextPage,
@@ -115,7 +116,7 @@ pub enum Action {
     Cue(usize),
     /// Colors the picked lights ("#ff0000").
     Color(String),
-    /// Picks or unpicks light n, for the color pads.
+    /// Picks light n for the color pads (only it, unless Shift is held).
     PickLight(usize),
     /// A fader for light n.
     LightLevel(usize),

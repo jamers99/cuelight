@@ -5,10 +5,11 @@
  "ports": {"match": "apc mini mk2", "prefer": "contr", "avoid": ["notes", "midiin2", "midiout2"]},
  "help": [
   {"label": "Top 6 rows", "text": "cues 1 to 48. Green is the live cue, bright white is next."},
-  {"label": "Row 7", "text": "colors for the lights picked with the buttons under the faders."},
+  {"label": "Row 7", "text": "colors for the lights picked with the buttons above the faders."},
+  {"label": "Buttons above the faders", "text": "pick light 1 to 8. Hold Shift to pick more than one, or to drop one. Press the only picked light again to unpick it."},
   {"label": "Bottom row", "text": "Back, Back, Clear live, blank, Blackout, GO, GO, GO."},
   {"label": "Faders 1 to 8", "text": "lights 1 to 8. Fader 9 is master."},
-  {"label": "Right buttons 1 and 2", "text": "the previous and next 48 cues. Shift and a button under the faders clears the picked lights."}
+  {"label": "Right buttons 1 and 2", "text": "the previous and next 48 cues."}
  ],
  "feedback": {
   "cue": {"empty": [0, 0], "cue": [1, 3], "next": [6, 3], "live": [6, 21]},

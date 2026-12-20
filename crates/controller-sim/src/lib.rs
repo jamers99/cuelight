@@ -6,7 +6,7 @@
 //! and the pad lights the app sends come back to the page. Nothing here is
 //! part of the app itself.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex};
 
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
@@ -133,7 +133,17 @@ async fn ws(
     upgrade.on_upgrade(move |socket| talk(sim, socket))
 }
 
-async fn talk(sim: Arc<Sim>, mut socket: WebSocket) {
+async fn talk(sim: Arc<Sim>, socket: WebSocket) {
+    let mut held = BTreeSet::new();
+    serve(&sim, socket, &mut held).await;
+    // A page that goes away mid-press (reloaded, closed, cut off) lets go of
+    // what it was holding, so nothing like Shift stays down in the app.
+    for note in held {
+        sim.from_page(FromPage::Release { note });
+    }
+}
+
+async fn serve(sim: &Sim, mut socket: WebSocket, held: &mut BTreeSet<u8>) {
     let mut changed = sim.changed.subscribe();
     if socket.send(Message::text(sim.state())).await.is_err() {
         return;
@@ -148,6 +158,15 @@ async fn talk(sim: Arc<Sim>, mut socket: WebSocket) {
             msg = socket.recv() => match msg {
                 Some(Ok(Message::Text(text))) => {
                     if let Ok(m) = serde_json::from_str::<FromPage>(&text) {
+                        match m {
+                            FromPage::Press { note } => {
+                                held.insert(note);
+                            }
+                            FromPage::Release { note } => {
+                                held.remove(&note);
+                            }
+                            FromPage::Fader { .. } => {}
+                        }
                         sim.from_page(m);
                     }
                 }

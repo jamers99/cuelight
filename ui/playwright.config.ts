@@ -29,7 +29,7 @@ export default defineConfig({
   ],
   webServer: [
     {
-      command: `cargo run -q -p server -- --sim --port ${port} --data-dir "${dataDir}" --ui ui/dist --lan 127.0.0.2`,
+      command: `cargo run -q -p server -- --sim --no-controller --port ${port} --data-dir "${dataDir}" --ui ui/dist --lan 127.0.0.2`,
       cwd: '..',
       url: `http://127.0.0.1:${port}/`,
       timeout: 300_000,

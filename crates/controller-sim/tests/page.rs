@@ -53,6 +53,44 @@ async fn the_page_presses_pads_and_shows_their_lights() {
     assert_eq!(lit, r#"{"leds":{"6":[6,21]}}"#);
 }
 
+#[tokio::test(flavor = "multi_thread")]
+async fn a_page_that_goes_away_lets_go_of_what_it_held() {
+    let (tx, rx) = mpsc::channel();
+    let tx = Mutex::new(tx);
+    let sim = Sim::new(Profile::bundled().remove(0), move |m| {
+        tx.lock().unwrap().send(m).unwrap();
+    });
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let app = router(sim);
+    tokio::spawn(async move { axum::serve(listener, app).await });
+
+    let (mut ws, _) = tokio_tungstenite::connect_async(format!("ws://{addr}/ws"))
+        .await
+        .unwrap();
+    next_text(&mut ws).await;
+    // Shift (122) held, GO (6) pressed and let go.
+    for msg in [
+        r#"{"type":"press","note":122}"#,
+        r#"{"type":"press","note":6}"#,
+        r#"{"type":"release","note":6}"#,
+    ] {
+        ws.send(Message::text(msg)).await.unwrap();
+    }
+    let got: Vec<[u8; 3]> = (0..3)
+        .map(|_| rx.recv_timeout(Duration::from_secs(5)).unwrap())
+        .collect();
+    assert_eq!(got, vec![[0x90, 122, 127], [0x90, 6, 127], [0x80, 6, 0]]);
+
+    // The page closes with Shift still down: the app hears it let go, once.
+    drop(ws);
+    assert_eq!(
+        rx.recv_timeout(Duration::from_secs(5)).unwrap(),
+        [0x80, 122, 0]
+    );
+    assert!(rx.recv_timeout(Duration::from_millis(300)).is_err());
+}
+
 async fn next_text<S>(ws: &mut S) -> String
 where
     S: StreamExt<Item = Result<Message, tokio_tungstenite::tungstenite::Error>> + Unpin,

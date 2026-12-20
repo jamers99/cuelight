@@ -206,11 +206,19 @@ impl Surface {
                     vec![]
                 }
             }
+            // Like clicking lights on the stage: a press picks only this
+            // light (or unpicks it if it's the only one), and Shift adds or
+            // removes it.
             Action::PickLight(n) => {
-                if self.shift {
-                    self.selected.clear();
-                } else if let Some((id, _)) = Self::light(view, n) {
-                    if !self.selected.remove(id) {
+                if let Some((id, _)) = Self::light(view, n) {
+                    if self.shift {
+                        if !self.selected.remove(id) {
+                            self.selected.insert(id.clone());
+                        }
+                    } else if self.selected.len() == 1 && self.selected.contains(id) {
+                        self.selected.clear();
+                    } else {
+                        self.selected.clear();
                         self.selected.insert(id.clone());
                     }
                 }
@@ -477,8 +485,16 @@ mod tests {
         // Nothing picked: no change.
         press(&mut apc, &mut s, pad(0, 6), 0.0);
         assert!(!s.has_live());
+        // A press picks only that light, like a click on the stage.
+        press(&mut apc, &mut s, TRACK, 0.0);
         press(&mut apc, &mut s, TRACK + 1, 0.0);
+        let leds = apc.leds(&View::read(&s, 0.0));
+        let track: Vec<u8> = (0..4).map(|i| leds.0[&(TRACK + i)].1).collect();
+        assert_eq!(track, [0, 1, 0, 0]);
+        // Shift adds one, like Shift-click.
+        press(&mut apc, &mut s, SHIFT, 0.0);
         press(&mut apc, &mut s, TRACK + 3, 0.0);
+        send(&mut apc, &mut s, &[0x80, SHIFT, 0], 0.0);
         let leds = apc.leds(&View::read(&s, 0.0));
         let track: Vec<u8> = (0..4).map(|i| leds.0[&(TRACK + i)].1).collect();
         assert_eq!(track, [0, 1, 0, 1]);
@@ -490,12 +506,15 @@ mod tests {
         assert_eq!(look[&b].color, Rgb::new(0, 40, 255));
         // They were dark, so they came up.
         assert_eq!(look[&a].intensity, 1.0);
-        // Pressing a picked light again drops it; shift clears them all.
-        press(&mut apc, &mut s, TRACK + 1, 0.0);
-        assert_eq!(apc.leds(&View::read(&s, 0.0)).0[&(TRACK + 1)], (0, 0));
+        // Shift and a picked light drops just that one.
         press(&mut apc, &mut s, SHIFT, 0.0);
-        press(&mut apc, &mut s, TRACK, 0.0);
+        press(&mut apc, &mut s, TRACK + 1, 0.0);
         send(&mut apc, &mut s, &[0x80, SHIFT, 0], 0.0);
+        let leds = apc.leds(&View::read(&s, 0.0));
+        assert_eq!(leds.0[&(TRACK + 1)], (0, 0));
+        assert_eq!(leds.0[&(TRACK + 3)], (0, 1));
+        // Pressing the only picked light again unpicks it.
+        press(&mut apc, &mut s, TRACK + 3, 0.0);
         let leds = apc.leds(&View::read(&s, 0.0));
         assert!((0..8).all(|i| leds.0[&(TRACK + i)] == (0, 0)));
         assert_eq!(leds.0[&pad(5, 6)], (1, 45));

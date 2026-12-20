@@ -120,7 +120,6 @@ async fn record_go_and_see_it_on_the_stage() {
     // The bundled controller profile is known, and none is plugged in.
     assert_eq!(first["meta"]["controllers"][0], "APC mini mk2");
     assert!(first["meta"]["controller"].is_null());
-    assert_eq!(first["meta"]["controller_help"][0]["label"], "Top 6 rows");
 
     // Build cue 1: left-left Q12 red.
     send(

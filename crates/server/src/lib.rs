@@ -129,9 +129,6 @@ pub struct Meta {
     pub remote: access::RemoteMeta,
     /// The controller plugged in, like "APC mini mk2".
     pub controller: Option<String>,
-    /// What its pads and faders do (or the first known controller's, when
-    /// none is plugged in).
-    pub controller_help: Vec<controllers::Help>,
     /// The controllers the app knows, from the bundled and your own profiles.
     pub controllers: Vec<String>,
     /// Profile files in the controllers folder that couldn't be read.
@@ -264,11 +261,6 @@ impl App {
             resumed: inner.resumed.clone(),
             shows: self.list_shows(),
             controller: connected.as_ref().map(|p| p.name.clone()),
-            controller_help: connected
-                .as_ref()
-                .or(self.profiles.first())
-                .map(|p| p.help.clone())
-                .unwrap_or_default(),
             controllers: self.profiles.iter().map(|p| p.name.clone()).collect(),
             controller_problems: self.profile_problems.clone(),
         }

@@ -58,12 +58,10 @@ test('a phone joins with the code and runs the show', async ({ page, browser }, 
   }
 });
 
-test('the connect panel explains the controller', async ({ page }, info) => {
+test('the connect panel shows the controller', async ({ page }, info) => {
   await freshShow(page, info.project.name);
   await page.getByTestId('connect').click();
   // No controller on the test machine.
   await expect(page.getByText('Plug in an APC mini mk2')).toBeVisible();
-  await page.getByText('What the pads and faders do').click();
-  await expect(page.getByText('cues 1 to 48')).toBeVisible();
   await page.getByRole('button', { name: 'Close' }).click();
 });
