@@ -26,7 +26,7 @@ use crate::{App, AppState};
 const PROTOCOLS: &[&str] = &["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
 
 const INSTRUCTIONS: &str = "\
-This is the Lights app, which runs a small theatre lighting rig. Use it to set shows up: \
+This is the Cuelight app, which runs a small theatre lighting rig. Use it to set shows up: \
 patch lights (search_fixtures, add_lights, update_light) and build cue lists (set_lights, \
 record_cue). Start with get_show to see the rig and the cues.
 
@@ -83,13 +83,13 @@ pub(crate) async fn handle(
         if !access.agents_on {
             return plain_error(
                 StatusCode::FORBIDDEN,
-                "Agents are turned off in the Lights app. Turn them on under Agents.",
+                "Agents are turned off in the Cuelight app. Turn them on under Agents.",
             );
         }
         if !same_secret(&token, &access.agent_token) {
             return plain_error(
                 StatusCode::FORBIDDEN,
-                "Wrong token. Copy the connect command from Agents in the Lights app again.",
+                "Wrong token. Copy the connect command from Agents in the Cuelight app again.",
             );
         }
     }
@@ -161,7 +161,7 @@ fn initialize(params: &Value) -> Value {
     json!({
         "protocolVersion": version,
         "capabilities": { "tools": { "listChanged": false } },
-        "serverInfo": { "name": "lights", "title": "Lights", "version": env!("CARGO_PKG_VERSION") },
+        "serverInfo": { "name": "cuelight", "title": "Cuelight", "version": env!("CARGO_PKG_VERSION") },
         "instructions": INSTRUCTIONS,
     })
 }

@@ -1,4 +1,4 @@
-[Lights]
-title=Lights
+[Cuelight]
+title=Cuelight
 description=Stage lighting app. Lets phones and tablets on the same network run the lights.
 ports=7700/tcp

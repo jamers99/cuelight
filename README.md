@@ -1,10 +1,10 @@
-# simple-lights (working name)
+# Cuelight
 
 A simple, modern lighting app for a small theatre rig, built to run on Linux.
 It drives an ENTTEC DMX USB Pro and has a 2D stage simulator, so shows can be
 built at home without the lights connected.
 
-The full plan is in [docs/PLAN.md](docs/PLAN.md). The name is a placeholder.
+The full plan is in [docs/PLAN.md](docs/PLAN.md).
 
 ## What it does (first version)
 
@@ -68,7 +68,7 @@ the app needs ALSA (`alsa-lib` on Arch), which the packages pull in.
 ### Another controller, or a different layout
 
 Copy the APC mini mk2 profile into the `controllers` folder in the app's data
-folder (`~/.local/share/simple-lights/controllers/` on Linux) and change it.
+folder (`~/.local/share/cuelight/controllers/` on Linux) and change it.
 A file with the same `name` replaces the bundled one, and a new name adds
 another controller. The app reads the folder when it starts, and Connect lists
 any file it couldn't read.
@@ -104,7 +104,7 @@ lights". In **Connect**, turn on **AI agents** and copy the command. On the
 same laptop:
 
 ```sh
-claude mcp add --transport http lights http://127.0.0.1:7700/mcp --header "Authorization: Bearer TOKEN"
+claude mcp add --transport http cuelight http://127.0.0.1:7700/mcp --header "Authorization: Bearer TOKEN"
 ```
 
 The agent can read the show, add and place lights, set lights, and record or
@@ -127,7 +127,7 @@ cargo run -p server
 cargo run -p app
 ```
 
-Shows are kept in `~/.local/share/simple-lights/shows/`.
+Shows are kept in `~/.local/share/cuelight/shows/`.
 
 Options for `cargo run -p server --`: `--enttec` or `--sim` to pick the output,
 `--enttec-port /dev/ttyUSB0`, `--port`, `--show PATH`, `--data-dir DIR`,
@@ -141,26 +141,26 @@ If the window is blank on an NVIDIA laptop, start it with
 The **Packages** workflow on GitHub builds installers. Open the latest run under
 Actions and download the one you need:
 
-- **Arch / Omarchy:** `arch-package`, then `sudo pacman -U simple-lights-git-*.pkg.tar.zst`.
+- **Arch / Omarchy:** `arch-package`, then `sudo pacman -U cuelight-git-*.pkg.tar.zst`.
   Or build it yourself: `cd packaging/arch && makepkg -si`.
-- **Debian / Ubuntu:** `linux-packages`, then `sudo apt install ./Lights_*.deb`.
+- **Debian / Ubuntu:** `linux-packages`, then `sudo apt install ./Cuelight_*.deb`.
   Fedora gets the `.rpm` from the same download.
 - **AppImage:** runs anywhere, but doesn't install the firewall profile below.
 - **Windows:** `windows-installer`. It asks for admin rights so it can let
   phones in through Windows Firewall (TCP 7700, private networks only). Wi-Fi
   marked Public still blocks phones.
 
-The packages give you two commands: `simple-lights-app` opens the window, and
-`simple-lights` runs with no window (same options as `cargo run -p server --`).
-On Windows, run `simple-lights-app.exe --serve` from the install folder for no window.
+The packages give you two commands: `cuelight-app` opens the window, and
+`cuelight` runs with no window (same options as `cargo run -p server --`).
+On Windows, run `cuelight-app.exe --serve` from the install folder for no window.
 
 ### Letting phones in (Linux)
 
 The Linux packages ship a firewall profile but don't turn it on. Once:
 
 ```sh
-sudo ufw allow Lights                      # ufw (Omarchy)
-sudo firewall-cmd --permanent --add-service=lights && sudo firewall-cmd --reload   # firewalld (Fedora)
+sudo ufw allow Cuelight                   # ufw (Omarchy)
+sudo firewall-cmd --permanent --add-service=cuelight && sudo firewall-cmd --reload   # firewalld (Fedora)
 ```
 
 Keep the port at 7700, since the profile and the Windows rule only open 7700.

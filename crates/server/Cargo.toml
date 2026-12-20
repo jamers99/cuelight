@@ -6,7 +6,7 @@ version.workspace = true
 publish.workspace = true
 
 [[bin]]
-name = "simple-lights"
+name = "cuelight"
 path = "src/main.rs"
 
 [dependencies]

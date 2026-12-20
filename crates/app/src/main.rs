@@ -1,12 +1,12 @@
 //! The lighting app in its own window.
 //!
-//! This runs the same server as `simple-lights` inside the app and points a
+//! This runs the same server as `cuelight` inside the app and points a
 //! window at it, so the screens behave exactly as they do in a browser.
 //! Closing the window saves the show and leaves the lights as they are.
 //!
-//! `--serve` runs the server with no window instead, like the `simple-lights`
+//! `--serve` runs the server with no window instead, like the `cuelight`
 //! program, so one package covers both. The Linux packages add a
-//! `simple-lights` command that does this.
+//! `cuelight` command that does this.
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
@@ -83,7 +83,7 @@ fn main() -> std::process::ExitCode {
                 }
             };
             builder
-                .title("Lights")
+                .title("Cuelight")
                 .inner_size(1400.0, 900.0)
                 .min_inner_size(900.0, 600.0)
                 .build()?;

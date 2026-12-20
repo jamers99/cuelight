@@ -2,34 +2,35 @@
 #
 #   cd packaging/arch && makepkg -si
 #
-# Installs the window app (simple-lights-app), the no-window command
-# (simple-lights), and firewall profiles for ufw and firewalld. The profiles
-# are not turned on; to let phones in, run `sudo ufw allow Lights` (ufw) or
-# `sudo firewall-cmd --permanent --add-service=lights && sudo firewall-cmd --reload`.
+# Installs the window app (cuelight-app), the no-window command
+# (cuelight), and firewall profiles for ufw and firewalld. The profiles
+# are not turned on; to let phones in, run `sudo ufw allow Cuelight` (ufw) or
+# `sudo firewall-cmd --permanent --add-service=cuelight && sudo firewall-cmd --reload`.
 
-pkgname=simple-lights-git
+pkgname=cuelight-git
 pkgver=r0
 pkgrel=1
 pkgdesc="Simple stage lighting for an ENTTEC DMX USB Pro, with a stage simulator"
 arch=('x86_64' 'aarch64')
-url="https://github.com/jamers99/simple-lights"
+url="https://github.com/jamers99/cuelight"
 license=('unknown')
 depends=('webkit2gtk-4.1' 'gtk3' 'alsa-lib')
 makedepends=('git' 'cargo' 'nodejs' 'npm')
-provides=('simple-lights')
-conflicts=('simple-lights')
-backup=('etc/ufw/applications.d/lights')
+provides=('cuelight')
+replaces=('simple-lights-git')
+conflicts=('cuelight' 'simple-lights-git')
+backup=('etc/ufw/applications.d/cuelight')
 options=('!lto' '!debug')
-source=("simple-lights::git+https://github.com/jamers99/simple-lights.git")
+source=("cuelight::git+https://github.com/jamers99/cuelight.git")
 sha256sums=('SKIP')
 
 pkgver() {
-  cd simple-lights
+  cd cuelight
   printf "r%s.%s" "$(git rev-list --count HEAD)" "$(git rev-parse --short=7 HEAD)"
 }
 
 prepare() {
-  cd simple-lights
+  cd cuelight
   export RUSTUP_TOOLCHAIN=stable
   cargo fetch --locked --target "$(rustc -vV | sed -n 's/host: //p')"
   cd ui
@@ -37,21 +38,21 @@ prepare() {
 }
 
 build() {
-  cd simple-lights
+  cd cuelight
   export RUSTUP_TOOLCHAIN=stable
   (cd ui && npm run build)
   cargo build --frozen --release -p app --features tauri/custom-protocol
 }
 
 package() {
-  cd simple-lights
-  install -Dm755 target/release/simple-lights-app "$pkgdir/usr/bin/simple-lights-app"
-  install -Dm755 packaging/linux/simple-lights "$pkgdir/usr/bin/simple-lights"
-  install -d "$pkgdir/usr/lib/Lights"
-  cp -r ui/dist "$pkgdir/usr/lib/Lights/ui"
-  install -Dm644 packaging/linux/ufw-lights "$pkgdir/etc/ufw/applications.d/lights"
-  install -Dm644 packaging/linux/firewalld-lights.xml "$pkgdir/usr/lib/firewalld/services/lights.xml"
-  install -Dm644 packaging/linux/Lights.desktop "$pkgdir/usr/share/applications/Lights.desktop"
-  install -Dm644 crates/app/icons/icon.png "$pkgdir/usr/share/icons/hicolor/512x512/apps/simple-lights-app.png"
-  install -Dm644 crates/app/icons/128x128.png "$pkgdir/usr/share/icons/hicolor/128x128/apps/simple-lights-app.png"
+  cd cuelight
+  install -Dm755 target/release/cuelight-app "$pkgdir/usr/bin/cuelight-app"
+  install -Dm755 packaging/linux/cuelight "$pkgdir/usr/bin/cuelight"
+  install -d "$pkgdir/usr/lib/Cuelight"
+  cp -r ui/dist "$pkgdir/usr/lib/Cuelight/ui"
+  install -Dm644 packaging/linux/ufw-cuelight "$pkgdir/etc/ufw/applications.d/cuelight"
+  install -Dm644 packaging/linux/firewalld-cuelight.xml "$pkgdir/usr/lib/firewalld/services/cuelight.xml"
+  install -Dm644 packaging/linux/cuelight.desktop "$pkgdir/usr/share/applications/cuelight.desktop"
+  install -Dm644 crates/app/icons/icon.png "$pkgdir/usr/share/icons/hicolor/512x512/apps/cuelight-app.png"
+  install -Dm644 crates/app/icons/128x128.png "$pkgdir/usr/share/icons/hicolor/128x128/apps/cuelight-app.png"
 }

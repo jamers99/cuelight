@@ -14,7 +14,7 @@
 
 <div class="phone">
   <header>
-    <span class="name">{conn.state?.show.name ?? 'Lights'}</span>
+    <span class="name">{conn.state?.show.name ?? 'Cuelight'}</span>
     {#if !conn.connected}
       <span class="warn"><Icon name="dot" size={10} /> Reconnecting…</span>
     {:else if showMode}

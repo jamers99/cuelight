@@ -14,7 +14,7 @@ use midir::{Ignore, MidiInput, MidiInputConnection, MidiOutput, MidiOutputConnec
 use crate::profile::{Ports, Profile};
 use crate::surface::{Leds, Surface, View};
 
-const CLIENT: &str = "Lights";
+const CLIENT: &str = "Cuelight";
 /// How often to look for a controller while none is plugged in.
 const LOOK_EVERY: Duration = Duration::from_secs(2);
 /// When this computer has no MIDI at all, look less often.

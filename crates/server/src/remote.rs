@@ -280,22 +280,22 @@ pub fn firewall_help(port: u16) -> FirewallHelp {
     } else {
         None
     };
-    // The Linux packages install a "Lights" profile for each firewall, for
+    // The Linux packages install a "Cuelight" profile for each firewall, for
     // the default port. Use it when it's there: the rule then reads as
-    // Lights, and goes with the profile when the app is removed.
+    // Cuelight, and goes with the profile when the app is removed.
     let profile = |path: &str| port == crate::DEFAULT_PORT && Path::new(path).exists();
     let command = match (os, tool) {
-        (_, Some("ufw")) if profile(UFW_PROFILE) => Some("sudo ufw allow Lights".to_string()),
+        (_, Some("ufw")) if profile(UFW_PROFILE) => Some("sudo ufw allow Cuelight".to_string()),
         (_, Some("ufw")) => Some(format!("sudo ufw allow {port}/tcp")),
         (_, Some("firewalld")) if profile(FIREWALLD_SERVICE) => Some(
-            "sudo firewall-cmd --permanent --add-service=lights && sudo firewall-cmd --reload"
+            "sudo firewall-cmd --permanent --add-service=cuelight && sudo firewall-cmd --reload"
                 .to_string(),
         ),
         (_, Some("firewalld")) => Some(format!(
             "sudo firewall-cmd --permanent --add-port={port}/tcp && sudo firewall-cmd --reload"
         )),
         ("windows", _) => Some(format!(
-            "netsh advfirewall firewall add rule name=\"Lights\" dir=in action=allow protocol=TCP localport={port} profile=private"
+            "netsh advfirewall firewall add rule name=\"Cuelight\" dir=in action=allow protocol=TCP localport={port} profile=private"
         )),
         _ => None,
     };
@@ -303,8 +303,8 @@ pub fn firewall_help(port: u16) -> FirewallHelp {
 }
 
 /// Where the Linux packages put the firewall profiles (see `packaging/linux`).
-const UFW_PROFILE: &str = "/etc/ufw/applications.d/lights";
-const FIREWALLD_SERVICE: &str = "/usr/lib/firewalld/services/lights.xml";
+const UFW_PROFILE: &str = "/etc/ufw/applications.d/cuelight";
+const FIREWALLD_SERVICE: &str = "/usr/lib/firewalld/services/cuelight.xml";
 
 /// Which Linux firewall is in charge, from files anyone can read (asking the
 /// tools themselves needs root). Looked up once.

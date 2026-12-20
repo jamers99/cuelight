@@ -1,6 +1,6 @@
 //! The command line: run the engine and screens with no window, until Ctrl+C.
 //!
-//! Used by the `simple-lights` program and by the packaged app's `--serve`.
+//! Used by the `cuelight` program and by the packaged app's `--serve`.
 
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -11,7 +11,7 @@ use crate::Config;
 pub const HELP: &str = "\
 Run the lighting app's engine and screens.
 
-Usage: simple-lights [options]
+Usage: cuelight [options]
 
   --enttec            Send to the ENTTEC DMX USB Pro
   --sim               Simulator only, no box
@@ -19,7 +19,7 @@ Usage: simple-lights [options]
   --enttec-port PATH  Use this port instead of finding the box
   --port N            Serve on 127.0.0.1:N (default 7700, 0 for any free port)
   --show PATH         Open this show file
-  --data-dir DIR      Where shows and settings live (default ~/.local/share/simple-lights)
+  --data-dir DIR      Where shows and settings live (default ~/.local/share/cuelight)
   --ui DIR            Built screens to serve (default: ui/dist)
   --no-controller     Don't look for an APC mini mk2
   --dev               Also accept the Vite dev server (npm run dev) on port 5173
@@ -102,7 +102,7 @@ pub async fn run(args: &[String], ui_dir: Option<PathBuf>) -> ExitCode {
             return ExitCode::from(1);
         }
     };
-    println!("Lights is running. Open {}", running.url());
+    println!("Cuelight is running. Open {}", running.url());
     stop_signal().await;
     println!("Stopping (saving the show)...");
     running.shutdown().await;

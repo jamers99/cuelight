@@ -8,9 +8,9 @@
 -->
 <FixtureDefinition xmlns="http://www.qlcplus.org/FixtureDefinition">
  <Creator>
-  <Name>simple-lights</Name>
+  <Name>cuelight</Name>
   <Version>0.1</Version>
-  <Author>simple-lights</Author>
+  <Author>cuelight</Author>
  </Creator>
  <Manufacturer>Chauvet</Manufacturer>
  <Model>EVE F-50Z</Model>

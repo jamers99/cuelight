@@ -16,7 +16,7 @@ impl Inhibitor {
         let mut child = Command::new("systemd-inhibit")
             .args([
                 "--what=idle:sleep",
-                "--who=Lights",
+                "--who=Cuelight",
                 "--why=Show mode is on",
                 "--mode=block",
                 "sleep",

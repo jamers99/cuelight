@@ -152,7 +152,7 @@ impl Access {
     pub fn agents_meta(&self, port: u16, local: bool) -> AgentsMeta {
         let url = format!("http://127.0.0.1:{port}/mcp");
         let command = format!(
-            "claude mcp add --transport http lights {url} --header \"Authorization: Bearer {}\"",
+            "claude mcp add --transport http cuelight {url} --header \"Authorization: Bearer {}\"",
             self.agent_token
         );
         AgentsMeta {

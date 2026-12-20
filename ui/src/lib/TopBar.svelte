@@ -58,7 +58,7 @@
 <header class="top">
   <div class="title">
     <button class="show-name quiet" onclick={rename} title="Rename the show" tabindex="-1">
-      {st?.show.name ?? 'Lights'}
+      {st?.show.name ?? 'Cuelight'}
     </button>
     {#if meta}
       <span class="saved" data-testid="saved">

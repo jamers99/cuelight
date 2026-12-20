@@ -36,15 +36,15 @@ jobs:
         run: |
           deb=$(ls target/release/bundle/deb/*.deb)
           dpkg-deb -c "$deb" | tee contents.txt
-          for f in usr/bin/simple-lights usr/bin/simple-lights-app usr/lib/Lights/ui/index.html \
-                   etc/ufw/applications.d/lights usr/lib/firewalld/services/lights.xml; do
+          for f in usr/bin/cuelight usr/bin/cuelight-app usr/lib/Cuelight/ui/index.html \
+                   etc/ufw/applications.d/cuelight usr/lib/firewalld/services/cuelight.xml; do
             grep -qE " (\./)?$f$" contents.txt || { echo "missing $f"; exit 1; }
           done
           sudo dpkg -i "$deb"
-          sudo ufw app info Lights | grep 7700/tcp
-          simple-lights --port 7740 --data-dir "$RUNNER_TEMP/lights" & pid=$!
-          for i in $(seq 1 30); do curl -sf http://127.0.0.1:7740/ | grep -q '<title>Lights' && break; sleep 1; done
-          curl -sf http://127.0.0.1:7740/ | grep -q '<title>Lights'
+          sudo ufw app info Cuelight | grep 7700/tcp
+          cuelight --port 7740 --data-dir "$RUNNER_TEMP/lights" & pid=$!
+          for i in $(seq 1 30); do curl -sf http://127.0.0.1:7740/ | grep -q '<title>Cuelight' && break; sleep 1; done
+          curl -sf http://127.0.0.1:7740/ | grep -q '<title>Cuelight'
           kill $pid; wait $pid || true
       - uses: actions/upload-artifact@v4
         with:
@@ -76,12 +76,12 @@ jobs:
         run: |
           $setup = Get-ChildItem target/release/bundle/nsis/*-setup.exe | Select-Object -First 1
           Start-Process $setup.FullName -ArgumentList '/S' -Wait
-          $rule = Get-NetFirewallRule -DisplayName 'Lights' | Get-NetFirewallPortFilter
+          $rule = Get-NetFirewallRule -DisplayName 'Cuelight' | Get-NetFirewallPortFilter
           if ($rule.LocalPort -ne '7700') { throw "no firewall rule for 7700" }
-          $uninstall = Get-ChildItem "$env:ProgramFiles\Lights\uninstall.exe"
+          $uninstall = Get-ChildItem "$env:ProgramFiles\Cuelight\uninstall.exe"
           Start-Process $uninstall.FullName -ArgumentList '/S' -Wait
           Start-Sleep -Seconds 5
-          if (Get-NetFirewallRule -DisplayName 'Lights' -ErrorAction SilentlyContinue) { throw "rule left after uninstall" }
+          if (Get-NetFirewallRule -DisplayName 'Cuelight' -ErrorAction SilentlyContinue) { throw "rule left after uninstall" }
       - uses: actions/upload-artifact@v4
         with:
           name: windows-installer
@@ -102,12 +102,12 @@ jobs:
           useradd -m builder
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
           mkdir /tmp/pkg && cp packaging/arch/PKGBUILD /tmp/pkg/
-          sed -i "s|git+https://github.com/jamers99/simple-lights.git|git+file://$GITHUB_WORKSPACE#commit=$GITHUB_SHA|" /tmp/pkg/PKGBUILD
+          sed -i "s|git+https://github.com/jamers99/cuelight.git|git+file://$GITHUB_WORKSPACE#commit=$GITHUB_SHA|" /tmp/pkg/PKGBUILD
           chown -R builder /tmp/pkg
           su builder -c "git config --global --add safe.directory '*' && cd /tmp/pkg && makepkg --noconfirm"
           pacman -Qlp /tmp/pkg/*.pkg.tar.zst | tee files.txt
-          grep -q '/usr/lib/Lights/ui/index.html' files.txt
-          grep -q '/etc/ufw/applications.d/lights' files.txt
+          grep -q '/usr/lib/Cuelight/ui/index.html' files.txt
+          grep -q '/etc/ufw/applications.d/cuelight' files.txt
       - uses: actions/upload-artifact@v4
         with:
           name: arch-package

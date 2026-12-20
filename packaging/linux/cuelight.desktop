@@ -1,9 +1,9 @@
 [Desktop Entry]
 Categories=Utility;
 Comment=Simple stage lighting
-Exec=simple-lights-app
-StartupWMClass=simple-lights-app
-Icon=simple-lights-app
-Name=Lights
+Exec=cuelight-app
+StartupWMClass=cuelight-app
+Icon=cuelight-app
+Name=Cuelight
 Terminal=false
 Type=Application

@@ -84,8 +84,8 @@ Packaging (step 11):
   Linux packages ship a ufw profile and a firewalld service, not turned on.
   `firewall_help` in `crates/server/src/remote.rs` points at them when they are
   installed and the port is `DEFAULT_PORT`.
-- `simple-lights-app --serve` runs the server with no window, using the
-  bundled screens; `/usr/bin/simple-lights` is a shell wrapper for it.
+- `cuelight-app --serve` runs the server with no window, using the
+  bundled screens; `/usr/bin/cuelight` is a shell wrapper for it.
 - Not yet tried: a real Windows install, the hint wording on Windows and Mac,
   the phone remote on a real phone.
 

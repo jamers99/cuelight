@@ -70,17 +70,17 @@ pub struct Config {
 impl Config {
     pub fn default_data_dir() -> PathBuf {
         if let Some(d) = std::env::var_os("XDG_DATA_HOME").filter(|d| !d.is_empty()) {
-            return PathBuf::from(d).join("simple-lights");
+            return PathBuf::from(d).join("cuelight");
         }
         if let Some(home) = std::env::var_os("HOME") {
-            return PathBuf::from(home).join(".local/share/simple-lights");
+            return PathBuf::from(home).join(".local/share/cuelight");
         }
-        PathBuf::from("simple-lights-data")
+        PathBuf::from("cuelight-data")
     }
 
     /// Where the built screens probably are.
     pub fn default_ui_dir() -> Option<PathBuf> {
-        if let Some(d) = std::env::var_os("SIMPLE_LIGHTS_UI") {
+        if let Some(d) = std::env::var_os("CUELIGHT_UI") {
             return Some(PathBuf::from(d));
         }
         if let Ok(exe) = std::env::current_exe() {
@@ -621,7 +621,7 @@ async fn no_ui() -> Response {
     (
         StatusCode::OK,
         Html(
-            "<!doctype html><title>Lights</title><body style=\"font-family:sans-serif;padding:2em\">\
+            "<!doctype html><title>Cuelight</title><body style=\"font-family:sans-serif;padding:2em\">\
              <h1>The screens aren't built yet</h1>\
              <p>Run <code>npm install</code> and <code>npm run build</code> in the <code>ui</code> folder, then restart.</p>",
         ),

@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <service>
-  <short>Lights</short>
+  <short>Cuelight</short>
   <description>Stage lighting app. Lets phones and tablets on the same network run the lights.</description>
   <port protocol="tcp" port="7700"/>
 </service>

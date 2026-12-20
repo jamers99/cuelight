@@ -20,14 +20,14 @@ export function firewallSteps(help: FirewallHelp, port: string): FirewallSteps {
   const steps: string[] = [];
   let command: FirewallSteps['command'] = null;
   if (help.os === 'windows') {
-    steps.push('When Windows asked whether to allow Lights on networks, it needed Private networks ticked.');
+    steps.push('When Windows asked whether to allow Cuelight on networks, it needed Private networks ticked.');
     steps.push(
       'If this Wi-Fi is set to Public, Windows blocks phones anyway. In Settings, open Network & internet, then Wi-Fi, then this network, and pick Private.',
     );
     if (help.command) command = { label: 'Or run this once in PowerShell as administrator:', text: help.command };
   } else if (help.os === 'macos') {
-    steps.push('If the Mac asked whether Lights may accept incoming connections, choose Allow.');
-    steps.push('Otherwise open System Settings, then Network, then Firewall, then Options, and allow Lights.');
+    steps.push('If the Mac asked whether Cuelight may accept incoming connections, choose Allow.');
+    steps.push('Otherwise open System Settings, then Network, then Firewall, then Options, and allow Cuelight.');
   } else if (help.command) {
     steps.push(`This computer's firewall (${help.tool}) doesn't ask; it quietly blocks phones.`);
     command = { label: 'Run this once in a terminal:', text: help.command };
