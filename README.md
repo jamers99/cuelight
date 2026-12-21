@@ -113,7 +113,7 @@ mise run build       # just build, into target/dist/
 ```
 
 The app menu then opens this build until you run `cuelight install` from
-mise's copy again. To build the Windows installer (on Windows):
+mise's copy again. To build the Windows installer (on Windows), build `ui` as above, then
 `cd crates/app && npx @tauri-apps/cli@2 build`.
 
 ### Tests

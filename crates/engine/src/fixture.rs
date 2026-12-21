@@ -269,12 +269,12 @@ pub fn parse_qxf(xml: &str) -> Result<FixtureDef, ParseError> {
                     (Some("FixtureDefinition"), "Manufacturer") => def.manufacturer = t.into(),
                     (Some("FixtureDefinition"), "Model") => def.model = t.into(),
                     (Some("FixtureDefinition"), "Type") => def.kind = t.into(),
-                    (Some("Channel"), "Group") => {
+                    (Some("Channel"), "Group") if !t.is_empty() => {
                         if let Some(ch) = channel.as_mut() {
                             ch.group = Some(t.into());
                         }
                     }
-                    (Some("Mode"), "Channel") => {
+                    (Some("Mode"), "Channel") if !t.is_empty() => {
                         if let Some(m) = mode.as_mut() {
                             m.channels.push(t.into());
                         }

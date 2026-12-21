@@ -38,5 +38,5 @@ jobs:
           cp artifacts/*/cuelight-linux-x86_64.tar.gz dist/
           cp artifacts/*/*-setup.exe dist/cuelight-windows-x64-setup.exe
           cd dist
-          sha256sum * | tee SHA256SUMS
+          sha256sum cuelight-* > SHA256SUMS && cat SHA256SUMS
           gh release upload "$TAG" * --clobber

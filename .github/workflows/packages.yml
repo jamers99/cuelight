@@ -10,8 +10,11 @@ on:
       - 'crates/**'
       - 'ui/**'
       - 'packaging/**'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
       - 'scripts/build-linux.sh'
       - '.github/workflows/packages.yml'
+      - '.github/workflows/release.yml'
   workflow_dispatch:
   workflow_call:
     inputs:

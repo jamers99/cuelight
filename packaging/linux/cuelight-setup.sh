@@ -23,6 +23,7 @@ port=7700/tcp
 reload_udev() {
   udevadm control --reload-rules 2>/dev/null
   udevadm trigger --subsystem-match=tty 2>/dev/null
+  return 0
 }
 
 install_rule() {
@@ -32,8 +33,8 @@ install_rule() {
   # 73-seat-late.rules, so this file's number has to be lower than 73.
   # ID_MM_DEVICE_IGNORE keeps ModemManager from probing the box. (QLC+'s own
   # rule only opens the raw USB device it uses through libftdi.)
-  mkdir -p "${rule%/*}"
-  cat >"$rule" <<'EOF'
+  mkdir -p "${rule%/*}" || exit 1
+  cat >"$rule" <<'EOF' || exit 1
 # Cuelight: let the person signed in use the ENTTEC DMX USB Pro.
 SUBSYSTEM=="tty", ATTRS{idVendor}=="0403", ATTRS{idProduct}=="6001", ATTRS{manufacturer}=="ENTTEC", TAG+="uaccess", ENV{ID_MM_DEVICE_IGNORE}="1"
 SUBSYSTEM=="tty", ATTRS{idVendor}=="0403", ATTRS{idProduct}=="6001", ATTRS{product}=="DMX USB PRO", TAG+="uaccess", ENV{ID_MM_DEVICE_IGNORE}="1"
