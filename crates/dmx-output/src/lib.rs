@@ -12,6 +12,6 @@ pub mod outputs;
 pub mod port;
 pub mod sender;
 
-pub use enttec::{Universe, UNIVERSE_SIZE};
-pub use port::{enttec_plugged_in, find_enttec, open_enttec, OpenError};
+pub use enttec::{UNIVERSE_SIZE, Universe};
+pub use port::{OpenError, enttec_plugged_in, find_enttec, open_enttec};
 pub use sender::{Config, Sender, Status};

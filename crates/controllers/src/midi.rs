@@ -4,7 +4,7 @@
 //! Runs on its own thread. It looks every couple of seconds, so a
 //! controller can be plugged in or out at any time.
 
-use std::sync::mpsc::{channel, Receiver, RecvTimeoutError};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, channel};
 use std::sync::{Arc, Weak};
 use std::time::{Duration, Instant};
 

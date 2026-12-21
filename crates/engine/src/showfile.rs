@@ -27,10 +27,10 @@ pub fn backup_path(path: &Path, n: usize) -> PathBuf {
 
 /// Write `bytes` to `path` all at once: temp file, flush, rename.
 pub fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
-    if let Some(dir) = path.parent() {
-        if !dir.as_os_str().is_empty() {
-            fs::create_dir_all(dir)?;
-        }
+    if let Some(dir) = path.parent()
+        && !dir.as_os_str().is_empty()
+    {
+        fs::create_dir_all(dir)?;
     }
     let tmp = with_suffix(path, ".tmp");
     {
@@ -40,14 +40,14 @@ pub fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     }
     fs::rename(&tmp, path)?;
     // Make the rename itself survive a power cut.
-    if let Some(dir) = path.parent() {
-        if let Ok(d) = File::open(if dir.as_os_str().is_empty() {
+    if let Some(dir) = path.parent()
+        && let Ok(d) = File::open(if dir.as_os_str().is_empty() {
             Path::new(".")
         } else {
             dir
-        }) {
-            let _ = d.sync_all();
-        }
+        })
+    {
+        let _ = d.sync_all();
     }
     Ok(())
 }

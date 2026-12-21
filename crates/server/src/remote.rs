@@ -10,15 +10,15 @@ use std::path::Path;
 use std::sync::{Arc, OnceLock};
 
 use axum::extract::{Request, State as AxState};
-use axum::http::{header, HeaderMap, StatusCode};
+use axum::http::{HeaderMap, StatusCode, header};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 use axum::{Extension, Json};
 use serde::{Deserialize, Serialize};
 use tokio::sync::oneshot;
 
-use crate::access::{same_secret, LanListener, JOIN_TRIES};
-use crate::{build_router, App, AppState};
+use crate::access::{JOIN_TRIES, LanListener, same_secret};
+use crate::{App, AppState, build_router};
 
 const COOKIE: &str = "lights_remote";
 
@@ -394,10 +394,10 @@ pub(crate) async fn join(
     if !host_ok(via, &headers, app.port) {
         return (StatusCode::FORBIDDEN, "wrong address").into_response();
     }
-    if let Some(o) = headers.get(header::ORIGIN) {
-        if o.to_str().ok() != Some(format!("http://{addr}").as_str()) {
-            return (StatusCode::FORBIDDEN, "wrong page").into_response();
-        }
+    if let Some(o) = headers.get(header::ORIGIN)
+        && o.to_str().ok() != Some(format!("http://{addr}").as_str())
+    {
+        return (StatusCode::FORBIDDEN, "wrong page").into_response();
     }
     let token = {
         let mut access = app.access();

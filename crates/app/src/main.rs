@@ -57,10 +57,10 @@ fn main() -> std::process::ExitCode {
         }))
         .on_window_event(|window, event| {
             // Keep the screen on while the window is in front.
-            if let WindowEvent::Focused(focused) = event {
-                if let Some(screen_on) = window.try_state::<ScreenOn>() {
-                    screen_on.focused(*focused);
-                }
+            if let WindowEvent::Focused(focused) = event
+                && let Some(screen_on) = window.try_state::<ScreenOn>()
+            {
+                screen_on.focused(*focused);
             }
         })
         .setup(|app| {

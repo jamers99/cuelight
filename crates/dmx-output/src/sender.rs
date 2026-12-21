@@ -12,7 +12,7 @@ use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use crate::enttec::{write_frame, Universe, UNIVERSE_SIZE};
+use crate::enttec::{UNIVERSE_SIZE, Universe, write_frame};
 use crate::port::open_enttec;
 
 /// Whether DMX is reaching the box.

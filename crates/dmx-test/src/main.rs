@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 
 use dmx_output::enttec::write_frame;
 use dmx_output::port::BY_ID_DIR;
-use dmx_output::{enttec_plugged_in, find_enttec, open_enttec, OpenError, UNIVERSE_SIZE};
+use dmx_output::{OpenError, UNIVERSE_SIZE, enttec_plugged_in, find_enttec, open_enttec};
 
 const HELP: &str = "\
 dmx-test: turn one DMX channel up through the ENTTEC DMX USB Pro.

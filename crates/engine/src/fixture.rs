@@ -93,13 +93,13 @@ impl ChannelDef {
             return c.min;
         }
         let lower = self.name.to_ascii_lowercase();
-        if lower.contains("speed") {
-            if let Some(c) = find(&|c| {
+        if lower.contains("speed")
+            && let Some(c) = find(&|c| {
                 let l = c.label.to_ascii_lowercase();
                 l.contains("mode off") || l.ends_with(" off")
-            }) {
-                return c.min;
-            }
+            })
+        {
+            return c.min;
         }
         if let Some(c) = find(&|c| c.label.to_ascii_lowercase().contains("no function")) {
             return c.min;
@@ -252,8 +252,8 @@ pub fn parse_qxf(xml: &str) -> Result<FixtureDef, ParseError> {
             Event::CData(t) => text.push_str(&t.xml10_content()),
             Event::GeneralRef(r) => {
                 let entity = format!("&{};", &*r);
-                let resolved = quick_xml::escape::unescape(&entity)
-                    .map_err(|e| ParseError(e.to_string()))?;
+                let resolved =
+                    quick_xml::escape::unescape(&entity).map_err(|e| ParseError(e.to_string()))?;
                 text.push_str(&resolved);
             }
             Event::End(e) => {
@@ -644,7 +644,10 @@ mod tests {
         .unwrap();
         assert_eq!(def.manufacturer, "A & B");
         assert_eq!(def.model, "X");
-        assert_eq!(def.channel("Dim").unwrap().capabilities[0].label, "Open <full>");
+        assert_eq!(
+            def.channel("Dim").unwrap().capabilities[0].label,
+            "Open <full>"
+        );
     }
 
     #[test]

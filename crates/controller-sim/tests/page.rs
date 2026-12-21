@@ -1,10 +1,10 @@
 //! The page and its WebSocket, end to end, with the MIDI ports swapped for
 //! a channel.
 
-use std::sync::{mpsc, Mutex};
+use std::sync::{Mutex, mpsc};
 use std::time::Duration;
 
-use controller_sim::{router, Sim};
+use controller_sim::{Sim, router};
 use controllers::Profile;
 use futures_util::{SinkExt, StreamExt};
 use tokio_tungstenite::tungstenite::Message;

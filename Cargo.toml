@@ -6,7 +6,7 @@ members = ["crates/app", "crates/controller-sim", "crates/controllers", "crates/
 default-members = ["crates/controller-sim", "crates/controllers", "crates/dmx-output", "crates/dmx-test", "crates/engine", "crates/server"]
 
 [workspace.package]
-edition = "2021"
+edition = "2024"
 version = "0.1.0"
 publish = false
 

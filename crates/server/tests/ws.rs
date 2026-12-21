@@ -5,11 +5,11 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use futures_util::{SinkExt, StreamExt};
-use serde_json::{json, Value};
-use server::output::OutputKind;
+use serde_json::{Value, json};
 use server::Config;
-use tokio_tungstenite::tungstenite::client::IntoClientRequest;
+use server::output::OutputKind;
 use tokio_tungstenite::tungstenite::Message;
+use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 
 type Ws =
     tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
@@ -404,9 +404,11 @@ async fn renaming_the_show_renames_its_file() {
     assert_eq!(st["meta"]["shows"], json!(["Christmas", "Easter"]));
     let shows = data.join("shows");
     assert!(!shows.join("My show.json").exists());
-    assert!(std::fs::read_to_string(shows.join("Christmas.json"))
-        .unwrap()
-        .contains("Christmas"));
+    assert!(
+        std::fs::read_to_string(shows.join("Christmas.json"))
+            .unwrap()
+            .contains("Christmas")
+    );
     assert!(shows.join("Christmas.json.bak1").exists());
     assert!(!shows.join("My show.json.bak1").exists());
 

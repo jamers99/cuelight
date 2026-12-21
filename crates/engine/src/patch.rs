@@ -164,8 +164,10 @@ mod tests {
             mode: "nope".into(),
             ..q12
         };
-        assert!(check_spot(&show, &lib(), &bad, 100, None)
-            .unwrap_err()
-            .contains("no fixture"));
+        assert!(
+            check_spot(&show, &lib(), &bad, 100, None)
+                .unwrap_err()
+                .contains("no fixture")
+        );
     }
 }

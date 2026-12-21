@@ -236,7 +236,7 @@ impl Profile {
                 (Kind::Fader, _, _) => {
                     return Err(format!(
                         "{what}: a fader needs a cc from 0 to 127 and no note"
-                    ))
+                    ));
                 }
                 (_, Some(note), None) if note < 128 => {
                     if !notes.insert(note) {
@@ -246,7 +246,7 @@ impl Profile {
                 _ => {
                     return Err(format!(
                         "{what}: a pad or button needs a note from 0 to 127 and no cc"
-                    ))
+                    ));
                 }
             }
             if let Some(a) = &c.action {
@@ -263,10 +263,10 @@ impl Profile {
                 }
                 match a {
                     Action::Cue(0) | Action::PickLight(0) | Action::LightLevel(0) => {
-                        return Err(format!("{what}: numbers count from 1"))
+                        return Err(format!("{what}: numbers count from 1"));
                     }
                     Action::Color(text) if parse_color(text).is_none() => {
-                        return Err(format!("{what}: \"{text}\" isn't a color like #ff0000"))
+                        return Err(format!("{what}: \"{text}\" isn't a color like #ff0000"));
                     }
                     _ => {}
                 }

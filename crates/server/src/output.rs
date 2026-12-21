@@ -2,5 +2,5 @@
 //! each one a plug-in; this re-exports them for the rest of the server.
 
 pub use dmx_output::outputs::{
-    open, Output, OutputInfo, OutputKind, OutputStatus, Simulator, OUTPUTS,
+    OUTPUTS, Output, OutputInfo, OutputKind, OutputStatus, Simulator, open,
 };

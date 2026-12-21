@@ -6,12 +6,12 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use futures_util::{SinkExt, StreamExt};
-use serde_json::{json, Value};
-use server::output::OutputKind;
+use serde_json::{Value, json};
 use server::Config;
+use server::output::OutputKind;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 use tokio_tungstenite::tungstenite::Message;
+use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 
 type Ws =
     tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
@@ -207,10 +207,12 @@ async fn agents_set_up_a_show_over_mcp() {
         .as_str()
         .unwrap()
         .to_string();
-    assert!(first["meta"]["agents"]["connect_command"]
-        .as_str()
-        .unwrap()
-        .contains(&token));
+    assert!(
+        first["meta"]["agents"]["connect_command"]
+            .as_str()
+            .unwrap()
+            .contains(&token)
+    );
 
     // Off by default.
     let mut mcp = Mcp {
@@ -253,10 +255,12 @@ async fn agents_set_up_a_show_over_mcp() {
     assert_eq!(r.status, 200);
     let init = r.json();
     assert_eq!(init["result"]["protocolVersion"], "2025-06-18");
-    assert!(init["result"]["instructions"]
-        .as_str()
-        .unwrap()
-        .contains("record_cue"));
+    assert!(
+        init["result"]["instructions"]
+            .as_str()
+            .unwrap()
+            .contains("record_cue")
+    );
 
     // Notifications get 202 and no body.
     let r = http(
@@ -570,23 +574,29 @@ async fn phones_join_with_the_code() {
     )
     .await;
     assert_eq!(found.status, 200);
-    assert!(found
-        .json()
-        .as_array()
-        .unwrap()
-        .iter()
-        .any(|f| f["model"] == "Generic RGB"));
+    assert!(
+        found
+            .json()
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|f| f["model"] == "Generic RGB")
+    );
 
     // Forgetting devices drops the phone straight away.
     send(&mut laptop, json!({"type": "forget_devices"})).await;
     let err = next_of(&mut phone, "error").await;
-    assert!(err["message"]
-        .as_str()
-        .unwrap()
-        .contains("turned the remote off"));
-    assert!(connect(lan, &[("Origin", &origin), ("Cookie", &cookie)])
-        .await
-        .is_err());
+    assert!(
+        err["message"]
+            .as_str()
+            .unwrap()
+            .contains("turned the remote off")
+    );
+    assert!(
+        connect(lan, &[("Origin", &origin), ("Cookie", &cookie)])
+            .await
+            .is_err()
+    );
 
     // Turning it off stops listening.
     send(&mut laptop, json!({"type": "set_remote", "on": false})).await;

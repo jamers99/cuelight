@@ -84,12 +84,12 @@ impl Config {
         if let Some(d) = std::env::var_os("CUELIGHT_UI") {
             return Some(PathBuf::from(d));
         }
-        if let Ok(exe) = std::env::current_exe() {
-            if let Some(dir) = exe.parent() {
-                let beside = dir.join("ui");
-                if beside.join("index.html").exists() {
-                    return Some(beside);
-                }
+        if let Ok(exe) = std::env::current_exe()
+            && let Some(dir) = exe.parent()
+        {
+            let beside = dir.join("ui");
+            if beside.join("index.html").exists() {
+                return Some(beside);
             }
         }
         let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../ui/dist");
@@ -648,10 +648,10 @@ pub async fn start(config: Config) -> std::io::Result<Running> {
     std::thread::spawn(Library::bundled_counts);
 
     let router = build_router(&app, Via::Local);
-    if app.access().remote_on {
-        if let Err(e) = remote::open_listeners(&app) {
-            app.access().remote_problem = Some(e);
-        }
+    if app.access().remote_on
+        && let Err(e) = remote::open_listeners(&app)
+    {
+        app.access().remote_problem = Some(e);
     }
 
     let (stop_tx, stop_rx) = oneshot::channel::<()>();

@@ -9,14 +9,14 @@
 use std::sync::Arc;
 use std::time::Instant;
 
+use axum::Extension;
 use axum::body::Bytes;
 use axum::extract::State as AxState;
-use axum::http::{header, HeaderMap, StatusCode};
+use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Response};
-use axum::Extension;
 use engine::fixture::Role;
 use engine::{Command, Library, LightLevel, Rgb};
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 
 use crate::access::same_secret;
 use crate::remote::{self, Via};
@@ -99,7 +99,7 @@ pub(crate) async fn handle(
             return json_response(json!({
                 "jsonrpc": "2.0", "id": null,
                 "error": {"code": -32700, "message": format!("couldn't read the JSON: {e}")}
-            }))
+            }));
         }
     };
     let app2 = app.clone();
@@ -289,7 +289,10 @@ fn tools() -> Vec<Value> {
         tool(
             "record_cue",
             "Save what's on stage as a new cue right after the current one, and make it the current cue.",
-            obj(json!({ "name": { "type": "string" }, "fade": fade.clone() }), &[]),
+            obj(
+                json!({ "name": { "type": "string" }, "fade": fade.clone() }),
+                &[],
+            ),
             false,
         ),
         tool(
@@ -310,7 +313,10 @@ fn tools() -> Vec<Value> {
         tool(
             "move_cue",
             "Move a cue to another place in the list.",
-            obj(json!({ "from": number("Cue to move."), "to": number("Where it ends up.") }), &["from", "to"]),
+            obj(
+                json!({ "from": number("Cue to move."), "to": number("Where it ends up.") }),
+                &["from", "to"],
+            ),
             false,
         ),
         tool(
@@ -334,7 +340,12 @@ fn tools() -> Vec<Value> {
             obj(json!({}), &[]),
             false,
         ),
-        tool("redo", "Redo what undo took back.", obj(json!({}), &[]), false),
+        tool(
+            "redo",
+            "Redo what undo took back.",
+            obj(json!({}), &[]),
+            false,
+        ),
         tool(
             "list_shows",
             "The saved shows, and which one is open.",
@@ -505,10 +516,10 @@ pub fn parse_color(text: &str) -> Result<Rgb, String> {
             6 => h.to_string(),
             _ => String::new(),
         };
-        if let Ok(v) = u32::from_str_radix(&full, 16) {
-            if full.len() == 6 {
-                return Ok(Rgb::new((v >> 16) as u8, (v >> 8) as u8, v as u8));
-            }
+        if let Ok(v) = u32::from_str_radix(&full, 16)
+            && full.len() == 6
+        {
+            return Ok(Rgb::new((v >> 16) as u8, (v >> 8) as u8, v as u8));
         }
         return Err(format!("\"{text}\" isn't a #rrggbb color"));
     }
@@ -532,7 +543,7 @@ pub fn parse_color(text: &str) -> Result<Rgb, String> {
         _ => {
             return Err(format!(
                 "don't know the color \"{text}\"; use #rrggbb or a name like amber or lavender"
-            ))
+            ));
         }
     };
     Ok(Rgb::new(named.0, named.1, named.2))

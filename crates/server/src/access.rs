@@ -248,10 +248,11 @@ mod tests {
         assert!(a.remote_meta(true, 7700).firewall.is_some());
         assert!(a.remote_meta(false, 7700).firewall.is_none());
         assert!(a.agents_meta(7700, false).token.is_none());
-        assert!(a
-            .agents_meta(7700, true)
-            .connect_command
-            .unwrap()
-            .contains("http://127.0.0.1:7700/mcp"));
+        assert!(
+            a.agents_meta(7700, true)
+                .connect_command
+                .unwrap()
+                .contains("http://127.0.0.1:7700/mcp")
+        );
     }
 }

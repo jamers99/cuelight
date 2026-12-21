@@ -14,6 +14,6 @@ pub mod showfile;
 
 pub use fixture::{FixtureDef, FixtureRef, FixtureSummary, Library, LightInfo};
 pub use playback::Look;
-pub use render::{render, simulate, SimLight, Universe, UNIVERSE_SIZE};
+pub use render::{SimLight, UNIVERSE_SIZE, Universe, render, simulate};
 pub use session::{Command, Frame, Outcome, Session, State};
 pub use show::{Cue, Light, LightLevel, Rgb, Scene, Show, Spot};

@@ -9,8 +9,8 @@
 //! Taking the lock waits briefly to see that it worked, so it runs on its own
 //! thread and focus changes never hold up the window.
 
-use std::sync::mpsc::{self, RecvTimeoutError, Sender};
 use std::sync::Mutex;
+use std::sync::mpsc::{self, RecvTimeoutError, Sender};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
@@ -74,10 +74,10 @@ impl ScreenOn {
 
     /// The window gained or lost focus.
     pub fn focused(&self, focused: bool) {
-        if let Ok(guard) = self.0.lock() {
-            if let Some((tx, _)) = guard.as_ref() {
-                let _ = tx.send(focused);
-            }
+        if let Ok(guard) = self.0.lock()
+            && let Some((tx, _)) = guard.as_ref()
+        {
+            let _ = tx.send(focused);
         }
     }
 

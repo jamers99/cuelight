@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use engine::session::{Command, Session};
 
-use crate::profile::{parse_color, Action, Profile};
+use crate::profile::{Action, Profile, parse_color};
 
 /// How close a fader has to come to the level it controls before it takes
 /// over, so touching one never makes a light jump.
@@ -60,11 +60,11 @@ struct Pickup {
 
 impl Pickup {
     fn feed(&mut self, pos: f32, current: f32) -> Option<f32> {
-        if let Some(sent) = self.sent {
-            if (sent - current).abs() > PICKUP_LOST {
-                self.active = false;
-                self.sent = None;
-            }
+        if let Some(sent) = self.sent
+            && (sent - current).abs() > PICKUP_LOST
+        {
+            self.active = false;
+            self.sent = None;
         }
         if !self.active {
             let near = (pos - current).abs() <= PICKUP_NEAR;
@@ -420,9 +420,10 @@ mod tests {
         assert_eq!(s.current(), Some(0));
         // Note off, unknown notes and junk do nothing.
         assert!(apc.handle(&[0x80, GO, 0], &View::read(&s, 5.0)).is_empty());
-        assert!(apc
-            .handle(&[0x90, 99, 127], &View::read(&s, 5.0))
-            .is_empty());
+        assert!(
+            apc.handle(&[0x90, 99, 127], &View::read(&s, 5.0))
+                .is_empty()
+        );
         assert!(apc.handle(&[0xF0], &View::read(&s, 5.0)).is_empty());
         assert!(apc.handle(&[], &View::read(&s, 5.0)).is_empty());
     }

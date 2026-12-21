@@ -8,8 +8,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::fixture::{FixtureRef, Library, LightInfo};
 use crate::patch;
-use crate::playback::{cue_look, FadeStatus, Look, Playback};
-use crate::render::{render, simulate, SimLight, Universe};
+use crate::playback::{FadeStatus, Look, Playback, cue_look};
+use crate::render::{SimLight, Universe, render, simulate};
 use crate::show::{Cue, CueId, Light, LightLevel, Rgb, Scene, Show, Spot};
 
 /// A second GO within this many seconds is ignored.
@@ -1094,17 +1094,18 @@ mod tests {
     #[test]
     fn rejects_bad_input() {
         let mut s = session();
-        assert!(s
-            .apply(
+        assert!(
+            s.apply(
                 Command::GotoCue {
                     index: 3,
                     fade: None
                 },
                 0.0
             )
-            .is_err());
-        assert!(s
-            .apply(
+            .is_err()
+        );
+        assert!(
+            s.apply(
                 Command::SetLive {
                     lights: vec!["nope".into()],
                     intensity: Some(1.0),
@@ -1112,10 +1113,12 @@ mod tests {
                 },
                 0.0
             )
-            .is_err());
-        assert!(s
-            .apply(Command::SetMaster { value: f32::NAN }, 0.0)
-            .is_err());
+            .is_err()
+        );
+        assert!(
+            s.apply(Command::SetMaster { value: f32::NAN }, 0.0)
+                .is_err()
+        );
     }
 
     #[test]
@@ -1188,11 +1191,12 @@ mod tests {
         assert_eq!(names, ["Back wash 1", "Back wash 2", "Back wash 3"]);
         let addrs: Vec<_> = s.show.lights.iter().map(|l| l.address).collect();
         assert_eq!(addrs, [101, 105, 109]);
-        assert!(s
-            .show
-            .lights
-            .iter()
-            .all(|l| l.group.as_deref() == Some("Back")));
+        assert!(
+            s.show
+                .lights
+                .iter()
+                .all(|l| l.group.as_deref() == Some("Back"))
+        );
         assert!(s.show.lights[0].x < s.show.lights[2].x);
         // One undo takes all three away.
         s.apply(Command::Undo, 0.0).unwrap();
@@ -1313,15 +1317,17 @@ mod tests {
             s.show.light("q12-ll").unwrap().beam,
             Some(Spot { x: 0.4, y: 0.0 })
         );
-        assert!(aim(
-            &mut s,
-            Some(Spot {
-                x: f32::NAN,
-                y: 0.5
-            }),
-            false
-        )
-        .is_err());
+        assert!(
+            aim(
+                &mut s,
+                Some(Spot {
+                    x: f32::NAN,
+                    y: 0.5
+                }),
+                false
+            )
+            .is_err()
+        );
         s.apply(Command::Undo, 0.0).unwrap();
         assert_eq!(s.show.light("q12-ll").unwrap().beam, None);
         s.apply(Command::Redo, 0.0).unwrap();
@@ -1345,11 +1351,12 @@ mod tests {
         )
         .unwrap();
         assert!(s.show.light("q12-ll").is_none());
-        assert!(s
-            .show
-            .scenes
-            .iter()
-            .all(|sc| !sc.levels.contains_key("q12-ll")));
+        assert!(
+            s.show
+                .scenes
+                .iter()
+                .all(|sc| !sc.levels.contains_key("q12-ll"))
+        );
         s.apply(Command::Undo, 0.0).unwrap();
         assert!(s.show.scenes[0].levels.contains_key("q12-ll"));
     }

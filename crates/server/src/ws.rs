@@ -16,7 +16,7 @@ use serde::Deserialize;
 
 use axum::Extension;
 
-use crate::output::{open as open_output, OutputKind, Simulator};
+use crate::output::{OutputKind, Simulator, open as open_output};
 use crate::remote::{self, Via};
 use crate::showmode::Inhibitor;
 use crate::{App, AppState};
@@ -169,11 +169,10 @@ async fn session(mut socket: WebSocket, app: Arc<App>, via: Via, headers: Header
                     Message::Close(_) => return,
                     _ => continue,
                 };
-                if let Err(e) = handle(&app, &text, local) {
-                    if socket.send(Message::Text(error_json(&e).into())).await.is_err() {
+                if let Err(e) = handle(&app, &text, local)
+                    && socket.send(Message::Text(error_json(&e).into())).await.is_err() {
                         return;
                     }
-                }
             }
             changed = revision.changed() => {
                 if changed.is_err() { return; }

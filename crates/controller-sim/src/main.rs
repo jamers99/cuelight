@@ -8,7 +8,7 @@ use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
-use controller_sim::{router, Sim};
+use controller_sim::{Sim, router};
 use controllers::Profile;
 
 const HELP: &str = "\
@@ -146,7 +146,9 @@ async fn main() {
     };
     #[cfg(not(unix))]
     let sim = if args.midi {
-        eprintln!("The on-screen controller needs Linux or macOS: Windows doesn't let programs open their own MIDI ports. Use --no-midi to just see the page.");
+        eprintln!(
+            "The on-screen controller needs Linux or macOS: Windows doesn't let programs open their own MIDI ports. Use --no-midi to just see the page."
+        );
         std::process::exit(1);
     } else {
         Sim::new(profile, |_| {})

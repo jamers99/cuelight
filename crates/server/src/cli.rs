@@ -5,8 +5,8 @@
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use crate::output::OutputKind;
 use crate::Config;
+use crate::output::OutputKind;
 
 pub const HELP: &str = "\
 Run the lighting app's engine and screens.
@@ -113,7 +113,7 @@ pub async fn run(args: &[String], ui_dir: Option<PathBuf>) -> ExitCode {
 async fn stop_signal() {
     #[cfg(unix)]
     {
-        use tokio::signal::unix::{signal, SignalKind};
+        use tokio::signal::unix::{SignalKind, signal};
         if let Ok(mut term) = signal(SignalKind::terminate()) {
             tokio::select! {
                 _ = tokio::signal::ctrl_c() => {}
