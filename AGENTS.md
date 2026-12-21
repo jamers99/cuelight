@@ -31,7 +31,9 @@ Decisions made while building, beyond the plan:
 - After a crash the app resumes at the same cue with no fade on its own (a
   resume file in the data dir is removed on clean exit), and offers "fade out
   and start from top" in a banner.
-- The output (sim or ENTTEC) is remembered in `settings.json`.
+- The output (sim or ENTTEC) is remembered in `settings.json`. The data dir
+  is `~/.local/share/cuelight` (XDG), or `%APPDATA%\Cuelight` on Windows,
+  where the program's own folder is read-only.
 - Renaming the show (the name at top left) renames its file and backups too,
   so the File menu's Open list matches, in the folder the file is already in
   (`--show` can open one elsewhere). The name isn't undoable: undo and redo

@@ -79,8 +79,16 @@ fn data_home() -> Option<PathBuf> {
 }
 
 impl Config {
+    /// Where shows and settings live: `%APPDATA%\Cuelight` on Windows (the
+    /// program's own folder there is read-only), else `cuelight` in
+    /// [`data_home`].
     pub fn default_data_dir() -> PathBuf {
-        data_home().map_or_else(|| PathBuf::from("cuelight-data"), |d| d.join("cuelight"))
+        let appdata = cfg!(windows).then(|| std::env::var_os("APPDATA")).flatten();
+        match (appdata, data_home()) {
+            (Some(a), _) => PathBuf::from(a).join("Cuelight"),
+            (None, Some(d)) => d.join("cuelight"),
+            (None, None) => PathBuf::from("cuelight-data"),
+        }
     }
 
     /// Where the built screens probably are.

@@ -28,7 +28,8 @@ Open **Cuelight** from the app menu. The stage starts empty: press **Set up
 lights**, search the fixture library (about 1,700 lights from QLC+) for yours,
 and drag them into place. Then set a look, record it as a cue, and press the
 space bar (or **GO**) to play the next one. Shows autosave, keep five backups,
-and live in `~/.local/share/cuelight/shows/` (File → Open shows folder).
+and live in `~/.local/share/cuelight/shows/` (`%APPDATA%\Cuelight\shows` on
+Windows; File → Open shows folder opens it).
 
 To run the lights, plug in the ENTTEC and switch the pill at the top right from
 Simulator to ENTTEC. Close QLC+ first: it holds the box while it's open.
@@ -55,8 +56,9 @@ fader only takes over once it reaches the level it controls.
 
 The layout is a profile file
 ([`apc-mini-mk2.json`](crates/controllers/profiles/apc-mini-mk2.json)). Copy it
-into `~/.local/share/cuelight/controllers/` and edit it to change the layout or
-add another controller; a file with the same `name` replaces the bundled one.
+into `~/.local/share/cuelight/controllers/` (`%APPDATA%\Cuelight\controllers`
+on Windows) and edit it to change the layout or add another controller; a file
+with the same `name` replaces the bundled one.
 
 ## AI agents
 
