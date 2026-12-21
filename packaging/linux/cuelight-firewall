@@ -1,0 +1,81 @@
+#!/bin/sh
+# Cuelight: let phones and tablets on the network reach the app (TCP 7700).
+# The package manager runs this as root at install and removal; the app never
+# does.
+#
+#   cuelight-firewall open    after install or upgrade
+#   cuelight-firewall close   before removal
+#
+# Open uses ufw or firewalld, whichever is in charge here (the same choice as
+# `linux_firewall` in crates/server/src/remote.rs), and notes what it did in
+# /var/lib/cuelight/firewall. The app reads that note so the Connect panel's
+# hint doesn't send you to open a port that's already open. When the note is
+# already there, open does nothing, so an upgrade doesn't reopen a port someone
+# closed on purpose. Close undoes what the note says.
+#
+# ufw gets the "Cuelight" app profile the package installs, so the rule reads
+# as Cuelight. firewalld gets the plain port in its default zone: using the
+# cuelight service would need a firewall-cmd --reload, which drops anyone's
+# runtime-only rules, and could leave a zone naming a service that's gone.
+#
+# This never fails an install. If the firewall can't be changed, the Connect
+# panel's hint still explains what to do.
+
+PATH=/usr/sbin:/usr/bin:/sbin:/bin:$PATH
+note=/var/lib/cuelight/firewall
+port=7700/tcp
+
+has() { command -v "$1" >/dev/null 2>&1; }
+ufw_on() { grep -qx 'ENABLED=yes' /etc/ufw/ufw.conf 2>/dev/null; }
+firewalld_on() { firewall-cmd --state >/dev/null 2>&1; }
+
+open() {
+  [ -e "$note" ] && return 0
+  did=
+  if has ufw && { ufw_on || ! has firewall-cmd; }; then
+    # Works while ufw is off too: the rule is kept for when it's turned on.
+    ufw allow Cuelight >/dev/null 2>&1 && did=ufw
+  elif has firewall-cmd && firewalld_on; then
+    zone=$(firewall-cmd --get-default-zone 2>/dev/null)
+    [ -n "$zone" ] &&
+      firewall-cmd --permanent --zone="$zone" --add-port="$port" >/dev/null 2>&1 &&
+      firewall-cmd --zone="$zone" --add-port="$port" >/dev/null 2>&1 &&
+      did="firewalld $zone"
+  elif has firewall-offline-cmd; then
+    zone=$(firewall-offline-cmd --get-default-zone 2>/dev/null)
+    [ -n "$zone" ] &&
+      firewall-offline-cmd --zone="$zone" --add-port="$port" >/dev/null 2>&1 &&
+      did="firewalld $zone"
+  fi
+  if [ -n "$did" ]; then
+    mkdir -p "${note%/*}" && echo "$did" >"$note" && chmod 644 "$note"
+    echo "Cuelight: phones can now reach this computer on port 7700 ($did)."
+  fi
+}
+
+close() {
+  [ -e "$note" ] || return 0
+  read -r tool zone <"$note"
+  case "$tool" in
+    ufw)
+      ufw delete allow Cuelight >/dev/null 2>&1
+      ;;
+    firewalld)
+      if has firewall-cmd && firewalld_on; then
+        firewall-cmd --permanent --zone="$zone" --remove-port="$port" >/dev/null 2>&1
+        firewall-cmd --zone="$zone" --remove-port="$port" >/dev/null 2>&1
+      elif has firewall-offline-cmd; then
+        firewall-offline-cmd --zone="$zone" --remove-port="$port" >/dev/null 2>&1
+      fi
+      ;;
+  esac
+  rm -f "$note"
+  rmdir "${note%/*}" 2>/dev/null
+}
+
+case "$1" in
+  open) open ;;
+  close) close ;;
+  *) echo "Usage: $0 open|close" >&2 ;;
+esac
+exit 0

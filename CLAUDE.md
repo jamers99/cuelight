@@ -79,11 +79,19 @@ Packaging (step 11):
 - `.github/workflows/packages.yml` builds .deb, .rpm, AppImage, the Windows
   NSIS installer and the Arch package (`packaging/arch/PKGBUILD`), and checks
   each one installs. Files it ships live in `packaging/`.
-- The app never opens the firewall itself. The Windows installer adds and
-  removes a netsh rule (`packaging/windows/hooks.nsh`, per-machine install).
-  Linux packages ship a ufw profile and a firewalld service, not turned on.
-  `firewall_help` in `crates/server/src/remote.rs` points at them when they are
-  installed and the port is `DEFAULT_PORT`.
+- The app never opens the firewall itself; the installers do. The Windows
+  installer adds and removes a netsh rule (`packaging/windows/hooks.nsh`,
+  per-machine install). The .deb, .rpm and Arch package run
+  `packaging/linux/cuelight-firewall` (installed as
+  `/usr/lib/Cuelight/cuelight-firewall`) after install and before removal:
+  it opens TCP 7700 with `ufw allow Cuelight` or as a port in firewalld's
+  default zone, and notes what it did in `/var/lib/cuelight/firewall`. With
+  that note there, upgrades leave the firewall alone (so a port someone closed
+  stays closed) and the Connect hint says the firewall is already open
+  (`opened` in `firewall_help`, `crates/server/src/remote.rs`). They still ship
+  the ufw profile and firewalld service, and `firewall_help` points at them
+  when they are installed and the port is `DEFAULT_PORT`. The AppImage has no
+  install step, so there the hint is the fix.
 - `cuelight-app --serve` runs the server with no window, using the
   bundled screens; `/usr/bin/cuelight` is a shell wrapper for it.
 - Linux packages (not the AppImage) ship `70-cuelight-enttec.rules`, which tags

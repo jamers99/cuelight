@@ -271,6 +271,9 @@ pub struct FirewallHelp {
     pub tool: Option<&'static str>,
     /// A command to open the port, when there's one to give.
     pub command: Option<String>,
+    /// The Linux package opened the port when it was installed, so the
+    /// firewall is less likely to be the problem.
+    pub opened: bool,
 }
 
 pub fn firewall_help(port: u16) -> FirewallHelp {
@@ -284,6 +287,7 @@ pub fn firewall_help(port: u16) -> FirewallHelp {
     // the default port. Use it when it's there: the rule then reads as
     // Cuelight, and goes with the profile when the app is removed.
     let profile = |path: &str| port == crate::DEFAULT_PORT && Path::new(path).exists();
+    let opened = os == "linux" && profile(OPENED_NOTE);
     let command = match (os, tool) {
         (_, Some("ufw")) if profile(UFW_PROFILE) => Some("sudo ufw allow Cuelight".to_string()),
         (_, Some("ufw")) => Some(format!("sudo ufw allow {port}/tcp")),
@@ -299,12 +303,20 @@ pub fn firewall_help(port: u16) -> FirewallHelp {
         )),
         _ => None,
     };
-    FirewallHelp { os, tool, command }
+    FirewallHelp {
+        os,
+        tool,
+        command,
+        opened,
+    }
 }
 
 /// Where the Linux packages put the firewall profiles (see `packaging/linux`).
 const UFW_PROFILE: &str = "/etc/ufw/applications.d/cuelight";
 const FIREWALLD_SERVICE: &str = "/usr/lib/firewalld/services/cuelight.xml";
+/// Written by `packaging/linux/cuelight-firewall` when the package opened the
+/// default port at install time, and removed when it closes it again.
+const OPENED_NOTE: &str = "/var/lib/cuelight/firewall";
 
 /// Which Linux firewall is in charge, from files anyone can read (asking the
 /// tools themselves needs root). Looked up once.

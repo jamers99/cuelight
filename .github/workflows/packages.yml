@@ -38,15 +38,24 @@ jobs:
           dpkg-deb -c "$deb" | tee contents.txt
           for f in usr/bin/cuelight usr/bin/cuelight-app usr/lib/Cuelight/ui/index.html \
                    etc/ufw/applications.d/cuelight usr/lib/firewalld/services/cuelight.xml \
-                   usr/lib/udev/rules.d/70-cuelight-enttec.rules; do
+                   usr/lib/udev/rules.d/70-cuelight-enttec.rules usr/lib/Cuelight/cuelight-firewall; do
             grep -qE " (\./)?$f$" contents.txt || { echo "missing $f"; exit 1; }
           done
           sudo dpkg -i "$deb"
           sudo ufw app info Cuelight | grep 7700/tcp
+          # Installing opens the port (ufw is installed here but off, which
+          # still keeps the rule).
+          sudo ufw show added | tee added.txt
+          grep -q 'allow Cuelight' added.txt
+          grep -qx ufw /var/lib/cuelight/firewall
           cuelight --port 7740 --data-dir "$RUNNER_TEMP/lights" & pid=$!
           for i in $(seq 1 30); do curl -sf http://127.0.0.1:7740/ | grep -q '<title>Cuelight' && break; sleep 1; done
           curl -sf http://127.0.0.1:7740/ | grep -q '<title>Cuelight'
           kill $pid; wait $pid || true
+          # Removing closes it again.
+          sudo dpkg -r "$(dpkg-deb -f "$deb" Package)"
+          if sudo ufw show added | grep -q 'allow Cuelight'; then echo "rule left after removal"; exit 1; fi
+          test ! -e /var/lib/cuelight/firewall
       - uses: actions/upload-artifact@v4
         with:
           name: linux-packages
@@ -102,7 +111,7 @@ jobs:
         run: |
           useradd -m builder
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
-          mkdir /tmp/pkg && cp packaging/arch/PKGBUILD /tmp/pkg/
+          mkdir /tmp/pkg && cp packaging/arch/PKGBUILD packaging/arch/cuelight.install /tmp/pkg/
           sed -i "s|git+https://github.com/jamers99/cuelight.git|git+file://$GITHUB_WORKSPACE#commit=$GITHUB_SHA|" /tmp/pkg/PKGBUILD
           chown -R builder /tmp/pkg
           su builder -c "git config --global --add safe.directory '*' && cd /tmp/pkg && makepkg --noconfirm"
@@ -110,6 +119,15 @@ jobs:
           grep -q '/usr/lib/Cuelight/ui/index.html' files.txt
           grep -q '/etc/ufw/applications.d/cuelight' files.txt
           grep -q '/usr/lib/udev/rules.d/70-cuelight-enttec.rules' files.txt
+          grep -q '/usr/lib/Cuelight/cuelight-firewall' files.txt
+      - name: Install, and check the firewall rule comes and goes
+        run: |
+          pacman -S --noconfirm --needed ufw
+          pacman -U --noconfirm /tmp/pkg/*.pkg.tar.zst
+          ufw show added | tee added.txt
+          grep -q 'allow Cuelight' added.txt
+          pacman -R --noconfirm cuelight-git
+          if ufw show added | grep -q 'allow Cuelight'; then echo "rule left after removal"; exit 1; fi
       - uses: actions/upload-artifact@v4
         with:
           name: arch-package

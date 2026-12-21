@@ -106,7 +106,7 @@
           </div>
           {#if waited && firewall}
             <div class="note warn firewall" data-testid="firewall-hint">
-              <p><strong>Phone page staying blank?</strong> This computer's firewall is probably blocking it.</p>
+              <p><strong>Phone page staying blank?</strong> {firewall.lead}</p>
               <details>
                 <summary>How to fix</summary>
                 <ul>

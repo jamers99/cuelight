@@ -1,0 +1,5 @@
+# Fedora and friends: let phones through the firewall
+# (packaging/linux/cuelight-firewall). Runs on upgrades too; does nothing once
+# the port has been opened.
+sh /usr/lib/Cuelight/cuelight-firewall open
+exit 0

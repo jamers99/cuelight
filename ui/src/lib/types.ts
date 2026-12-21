@@ -162,6 +162,8 @@ export interface FirewallHelp {
   /** On Linux: "ufw" or "firewalld", when one was found. */
   tool: string | null;
   command: string | null;
+  /** The Linux package opened the port when it was installed. */
+  opened: boolean;
 }
 
 /** GET /api/session: is this screen a phone or tablet, and has it joined? */

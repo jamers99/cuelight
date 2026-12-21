@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Build this checkout (uncommitted changes included) and install it as the
 # cuelight-git Arch package, the same files a release installs, including the
-# udev rule that lets you use the ENTTEC without joining the uucp group.
+# udev rule that lets you use the ENTTEC without joining the uucp group and
+# the install step that lets phones through the firewall.
 #
 #   scripts/install-local.sh               # build, then sudo pacman -U
 #   scripts/install-local.sh --build-only  # build, print the package path
@@ -32,6 +33,7 @@ ver="r$(git rev-list --count HEAD).$(git rev-parse --short=7 HEAD).local$(date +
 
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
+cp "$here/packaging/arch/cuelight.install" "$work/"
 cat > "$work/PKGBUILD" <<EOF
 . "$here/packaging/arch/PKGBUILD"
 pkgver=$ver

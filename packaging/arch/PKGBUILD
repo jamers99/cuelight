@@ -4,9 +4,9 @@
 #
 # Installs the window app (cuelight-app), the no-window command
 # (cuelight), a udev rule that lets whoever is signed in use the ENTTEC
-# without joining the uucp group, and firewall profiles for ufw and firewalld. The profiles
-# are not turned on; to let phones in, run `sudo ufw allow Cuelight` (ufw) or
-# `sudo firewall-cmd --permanent --add-service=cuelight && sudo firewall-cmd --reload`.
+# without joining the uucp group, and firewall profiles for ufw and firewalld.
+# Installing also opens TCP 7700 in ufw or firewalld so phones can join, and
+# removing closes it again (cuelight.install, packaging/linux/cuelight-firewall).
 
 pkgname=cuelight-git
 pkgver=r0
@@ -21,6 +21,7 @@ provides=('cuelight')
 replaces=('simple-lights-git')
 conflicts=('cuelight' 'simple-lights-git')
 backup=('etc/ufw/applications.d/cuelight')
+install=cuelight.install
 options=('!lto' '!debug')
 source=("cuelight::git+https://github.com/jamers99/cuelight.git")
 sha256sums=('SKIP')
@@ -51,6 +52,7 @@ package() {
   install -Dm755 packaging/linux/cuelight "$pkgdir/usr/bin/cuelight"
   install -d "$pkgdir/usr/lib/Cuelight"
   cp -r ui/dist "$pkgdir/usr/lib/Cuelight/ui"
+  install -Dm755 packaging/linux/cuelight-firewall "$pkgdir/usr/lib/Cuelight/cuelight-firewall"
   install -Dm644 packaging/linux/70-cuelight-enttec.rules "$pkgdir/usr/lib/udev/rules.d/70-cuelight-enttec.rules"
   install -Dm644 packaging/linux/ufw-cuelight "$pkgdir/etc/ufw/applications.d/cuelight"
   install -Dm644 packaging/linux/firewalld-cuelight.xml "$pkgdir/usr/lib/firewalld/services/cuelight.xml"

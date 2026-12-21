@@ -1,0 +1,6 @@
+#!/bin/sh
+# Debian/Ubuntu: let phones through the firewall (packaging/linux/cuelight-firewall).
+if [ "$1" = configure ]; then
+  sh /usr/lib/Cuelight/cuelight-firewall open
+fi
+exit 0

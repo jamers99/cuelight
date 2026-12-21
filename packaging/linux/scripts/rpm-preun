@@ -1,0 +1,6 @@
+# Fedora and friends: close the port again on removal ($1 is 0), not on
+# upgrade.
+if [ "$1" = 0 ]; then
+  sh /usr/lib/Cuelight/cuelight-firewall close
+fi
+exit 0
