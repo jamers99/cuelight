@@ -130,3 +130,18 @@ test('a new show can start with an empty stage', async ({ page }, info) => {
   await empty.getByRole('button', { name: 'Set up lights' }).click();
   await expect(page.getByText('No lights yet. Find yours in the library')).toBeVisible();
 });
+
+test('deleting a show takes it off the Open list', async ({ page }) => {
+  const name = await page.locator('.show-name').innerText();
+  await page.getByRole('button', { name: 'File' }).click();
+  await expect(page.locator('.menu').getByRole('button', { name, exact: true })).toBeVisible();
+  await page.getByRole('button', { name: `Delete “${name}”` }).click();
+  const dialog = page.getByRole('dialog', { name: `Delete “${name}”?` });
+  await expect(dialog).toContainText('.bak');
+  await expect(dialog).toContainText('Another show opens next');
+  await dialog.getByRole('button', { name: 'Delete' }).click();
+
+  await expect(page.locator('.show-name')).not.toHaveText(name);
+  await page.getByRole('button', { name: 'File' }).click();
+  await expect(page.locator('.menu').getByRole('button', { name, exact: true })).toHaveCount(0);
+});

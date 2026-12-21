@@ -420,6 +420,94 @@ async fn renaming_the_show_renames_its_file() {
 }
 
 #[tokio::test]
+async fn deleting_a_show_sets_its_file_aside() {
+    let data = temp_dir("delete");
+    let running = server::start(config(&data)).await.unwrap();
+    let mut ws = connect(&format!("ws://{}/ws", running.addr)).await;
+    next_of(&mut ws, "state").await;
+    send(&mut ws, json!({"type":"new_show","name":"Easter"})).await;
+    send(&mut ws, json!({"type":"new_show","name":"Christmas"})).await;
+    // A second save keeps a backup.
+    send(&mut ws, json!({"type":"save"})).await;
+    state_where(&mut ws, |v| {
+        v["meta"]["shows"].as_array().unwrap().len() == 3
+    })
+    .await;
+    let shows = data.join("shows");
+    assert!(shows.join("Christmas.json.bak1").exists());
+    let last_show = || {
+        let settings = std::fs::read_to_string(data.join("settings.json")).unwrap();
+        serde_json::from_str::<serde_json::Value>(&settings).unwrap()["last_show"]
+            .as_str()
+            .unwrap()
+            .to_string()
+    };
+
+    // A show that isn't open just goes; the open one stays, and a restart
+    // comes back to it rather than to an empty "Easter".
+    send(&mut ws, json!({"type":"open","name":"My show"})).await;
+    send(&mut ws, json!({"type":"delete_show","name":"Easter"})).await;
+    let st = state_where(&mut ws, |v| {
+        v["meta"]["shows"] == json!(["Christmas", "My show"])
+    })
+    .await;
+    assert_eq!(st["meta"]["show_file"], "My show");
+    assert!(last_show().ends_with("My show.json"));
+    assert!(!shows.join("Easter.json").exists());
+    assert!(shows.join("Easter.json.bak").exists());
+
+    // The open show is saved first, then goes with its backups, and the
+    // first other one opens.
+    send(&mut ws, json!({"type":"open","name":"Christmas"})).await;
+    state_where(&mut ws, |v| v["meta"]["show_file"] == "Christmas").await;
+    send(&mut ws, json!({"type":"record_cue","name":"Late change"})).await;
+    send(&mut ws, json!({"type":"delete_show","name":"Christmas"})).await;
+    let st = state_where(&mut ws, |v| v["meta"]["show_file"] == "My show").await;
+    assert_eq!(st["meta"]["shows"], json!(["My show"]));
+    assert!(
+        std::fs::read_to_string(shows.join("Christmas.json.bak"))
+            .unwrap()
+            .contains("Late change")
+    );
+    assert!(shows.join("Christmas.json.bak.bak1").exists());
+    assert!(!shows.join("Christmas.json.bak1").exists());
+    assert!(last_show().ends_with("My show.json"));
+
+    // A second show of the same name doesn't write over the first.
+    send(&mut ws, json!({"type":"new_show","name":"Christmas"})).await;
+    state_where(&mut ws, |v| v["meta"]["show_file"] == "Christmas").await;
+    send(&mut ws, json!({"type":"delete_show","name":"Christmas"})).await;
+    state_where(&mut ws, |v| v["meta"]["show_file"] == "My show").await;
+    assert!(shows.join("Christmas.json.bak").exists());
+    assert!(shows.join("Christmas (2).json.bak").exists());
+
+    // With none left, a new show opens on the same stage.
+    send(&mut ws, json!({"type":"delete_show","name":"My show"})).await;
+    let st = state_where(&mut ws, |v| {
+        v["meta"]["show_file"] == "My show"
+            && v["state"]["show"]["cues"] == json!([])
+            && shows.join("My show.json.bak").exists()
+    })
+    .await;
+    assert_eq!(st["meta"]["shows"], json!(["My show"]));
+    assert_eq!(st["state"]["show"]["lights"].as_array().unwrap().len(), 6);
+    assert!(shows.join("My show.json").exists());
+
+    send(&mut ws, json!({"type":"delete_show","name":"Nope"})).await;
+    let e = next_of(&mut ws, "error").await;
+    assert!(e["message"].as_str().unwrap().contains("no show called"));
+
+    // Not in show mode.
+    send(&mut ws, json!({"type":"set_show_mode","on":true})).await;
+    send(&mut ws, json!({"type":"delete_show","name":"My show"})).await;
+    let e = next_of(&mut ws, "error").await;
+    assert!(e["message"].as_str().unwrap().contains("show mode"));
+    send(&mut ws, json!({"type":"set_show_mode","on":false})).await;
+    running.shutdown().await;
+    let _ = std::fs::remove_dir_all(data);
+}
+
+#[tokio::test]
 async fn renaming_a_show_from_elsewhere_keeps_it_there() {
     let data = temp_dir("rename-elsewhere");
     let elsewhere = data.join("elsewhere");

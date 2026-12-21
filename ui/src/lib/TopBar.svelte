@@ -53,6 +53,24 @@
     if (name) conn.send({ type: 'rename_show', name });
   }
 
+  // Not really deleted: the file is set aside as .bak, out of the Open list.
+  async function deleteShow(name: string) {
+    menu = null;
+    if (showMode || !meta) return;
+    // The server skips shows that won't open, so don't name the next one.
+    let then = '';
+    if (name === meta.show_file) {
+      const others = meta.shows.some((n) => n !== name);
+      then = others ? ' Another show opens next.' : ' A new show opens next, with the same lights.';
+    }
+    const ok = await dialogs.confirm(`Delete “${name}”?`, {
+      body: `It leaves the Open list, but its file stays in the shows folder with .bak on the end, so it can be brought back.${then}`,
+      ok: 'Delete',
+      danger: true,
+    });
+    if (ok) conn.send({ type: 'delete_show', name });
+  }
+
   function setOutput(output: 'sim' | 'enttec') {
     menu = null;
     conn.send({ type: 'set_output', output });
@@ -102,7 +120,12 @@
             {#if meta && meta.shows.length}
               <div class="sep">Open</div>
               {#each meta.shows as name}
-                <button class={['quiet', { here: name === meta.show_file }]} onclick={() => open(name)}>{name}</button>
+                <div class="show-row">
+                  <button class={['quiet', { here: name === meta.show_file }]} onclick={() => open(name)}>{name}</button>
+                  {#if !conn.remote}
+                    <button class="quiet icon del" onclick={() => deleteShow(name)} title="Delete “{name}”" aria-label="Delete “{name}”"><Icon name="trash" size={13} /></button>
+                  {/if}
+                </div>
               {/each}
             {/if}
             {#if !conn.remote}
@@ -263,6 +286,21 @@
   }
   .menu .here {
     color: var(--accent);
+  }
+  .show-row {
+    display: flex;
+    gap: 1px;
+  }
+  .show-row > button:first-child {
+    flex: 1;
+    min-width: 0;
+  }
+  .menu .del {
+    color: var(--muted);
+    padding: 0 9px;
+  }
+  .menu .del:hover:not(:disabled) {
+    color: var(--danger);
   }
   .rule {
     height: 1px;

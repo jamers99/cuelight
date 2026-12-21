@@ -62,6 +62,11 @@ enum ServerCommand {
     RenameShow {
         name: String,
     },
+    /// Set a show's file aside as `name.json.bak`; if it's the open show,
+    /// open another (laptop only).
+    DeleteShow {
+        name: String,
+    },
     /// Show the shows folder in the file manager (laptop only).
     OpenShowsFolder,
     SetOutput {
@@ -108,6 +113,7 @@ const SERVER_COMMANDS: &[&str] = &[
     "open",
     "new_show",
     "rename_show",
+    "delete_show",
     "open_shows_folder",
     "set_output",
     "set_show_mode",
@@ -124,6 +130,7 @@ const SERVER_COMMANDS: &[&str] = &[
 
 /// Server commands a phone or tablet may not send.
 const LAPTOP_ONLY: &[&str] = &[
+    "delete_show",
     "open_shows_folder",
     "set_output",
     "set_agents",
@@ -304,6 +311,8 @@ fn server_command(app: &Arc<App>, cmd: ServerCommand) -> Result<(), String> {
             inner.saved_once = false;
             inner.resumed = None;
             inner.resume_written = None;
+            // So a clean restart comes back to this show.
+            app.remember_last_show(&inner.show_path);
             Ok(())
         }
         ServerCommand::NewShow { name, keep_lights } => {
@@ -327,6 +336,7 @@ fn server_command(app: &Arc<App>, cmd: ServerCommand) -> Result<(), String> {
             app.save(&mut inner, true)
         }
         ServerCommand::RenameShow { name } => app.rename_show(&mut inner, &name),
+        ServerCommand::DeleteShow { name } => app.delete_show(&mut inner, &name),
         ServerCommand::SetOutput { output } => {
             if inner.output.kind() != output {
                 // Drop the old one first so the ENTTEC port is free.
