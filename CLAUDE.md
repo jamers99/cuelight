@@ -28,6 +28,10 @@ Decisions made while building, beyond the plan:
   resume file in the data dir is removed on clean exit), and offers "fade out
   and start from top" in a banner.
 - The output (sim or ENTTEC) is remembered in `settings.json`.
+- Show mode and the focused window take the same lock (`showmode.rs`): an
+  idle-only `systemd-inhibit` (not sleep), which ends with the app even on a
+  crash. The window app holds it while it has focus and lets go 5 s after
+  losing it (`crates/app/src/screen_on.rs`).
 - Every cue stores the whole look; lights not in a cue's scene are off.
 - MCP is hand-rolled in `crates/server` (JSON-RPC over HTTP at `/mcp`), not a
   crate. Agents send the same engine commands as the screens. Off by default,

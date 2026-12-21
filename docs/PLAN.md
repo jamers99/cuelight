@@ -146,7 +146,7 @@ On cloud machines, keep the Tauri crate out of the default build (it needs the W
 **Show-day safety**
 
 - **Crash or restart mid-show:** the Pro most likely keeps showing the last look on its own (test this at church). So never start dark after a crash: autosave the current cue and master, and offer "Resume at cue 12". Start at zero only on a fresh start.
-- **Screen lock:** Omarchy locks the screen when idle, and during a long sermon your GO key would go to the lock screen. In show mode the app should block idle and sleep; also set the lid and power settings, and keep the laptop on AC power.
+- **Screen lock:** Omarchy locks the screen when idle, and during a long sermon your GO key would go to the lock screen. The app blocks the idle screen lock in show mode and whenever its window is in front (letting go a few seconds after you switch away), and the lock ends with the app even after a crash. Blocking idle also keeps the idle timer from suspending the laptop; a suspend you choose yourself still works. Also set the lid and power settings, and keep the laptop on AC power.
 - **Reliable GO:** ignore held-down key repeats, ignore a second GO within about a quarter second, keep Space from also pressing a focused button, and turn off hotkeys while typing in a text box. The APC mini's GO button is a good early addition.
 
 **First version: run your six lights**

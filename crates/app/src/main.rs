@@ -10,11 +10,14 @@
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod screen_on;
+
 use std::path::PathBuf;
 use std::sync::Mutex;
 
+use screen_on::ScreenOn;
 use server::{Config, Running};
-use tauri::{Manager, RunEvent, WebviewUrl, WebviewWindowBuilder};
+use tauri::{Manager, RunEvent, WebviewUrl, WebviewWindowBuilder, WindowEvent};
 
 /// The server, kept so it can be shut down cleanly on exit.
 struct Server(Mutex<Option<Running>>);
@@ -52,7 +55,16 @@ fn main() -> std::process::ExitCode {
                 let _ = window.set_focus();
             }
         }))
+        .on_window_event(|window, event| {
+            // Keep the screen on while the window is in front.
+            if let WindowEvent::Focused(focused) = event {
+                if let Some(screen_on) = window.try_state::<ScreenOn>() {
+                    screen_on.focused(*focused);
+                }
+            }
+        })
         .setup(|app| {
+            app.manage(ScreenOn::start());
             let config = Config {
                 ui_dir: ui_dir(app),
                 ..Config::default()
@@ -82,17 +94,23 @@ fn main() -> std::process::ExitCode {
                         ))
                 }
             };
-            builder
+            let window = builder
                 .title("Cuelight")
                 .inner_size(1400.0, 900.0)
                 .min_inner_size(900.0, 600.0)
                 .build()?;
+            if window.is_focused().unwrap_or(false) {
+                app.state::<ScreenOn>().focused(true);
+            }
             Ok(())
         })
         .build(context)
         .expect("couldn't start the app")
         .run(|app, event| {
             if let RunEvent::Exit = event {
+                if let Some(screen_on) = app.try_state::<ScreenOn>() {
+                    screen_on.stop();
+                }
                 let running = app
                     .try_state::<Server>()
                     .and_then(|s| s.0.lock().ok()?.take());

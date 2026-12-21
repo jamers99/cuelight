@@ -11,7 +11,7 @@ pub mod cli;
 pub mod colors;
 pub mod output;
 mod remote;
-mod showmode;
+pub mod showmode;
 mod ws;
 
 use std::net::SocketAddr;
