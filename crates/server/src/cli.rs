@@ -11,7 +11,7 @@ use crate::output::OutputKind;
 pub const HELP: &str = "\
 Run the lighting app's engine and screens.
 
-Usage: cuelight [options]
+Usage: cuelight --serve [options]   (from a checkout: cargo run -p server -- [options])
 
   --enttec            Send to the ENTTEC DMX USB Pro
   --sim               Simulator only, no box
@@ -20,7 +20,8 @@ Usage: cuelight [options]
   --port N            Serve on 127.0.0.1:N (default 7700, 0 for any free port)
   --show PATH         Open this show file
   --data-dir DIR      Where shows and settings live (default ~/.local/share/cuelight)
-  --ui DIR            Built screens to serve (default: ui/dist)
+  --ui DIR            Built screens to serve (default: ui/ beside the program,
+                      or ui/dist in a checkout)
   --no-controller     Don't look for an APC mini mk2
   --dev               Also accept the Vite dev server (npm run dev) on port 5173
   --lan IP            Address phones and tablets use (repeat for more;

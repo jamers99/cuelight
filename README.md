@@ -73,11 +73,9 @@ change can be undone. **Stop agents** and **New token** cut them off.
 ## Command-line options
 
 `cuelight` opens the window; `cuelight --serve` runs with no window (open
-http://127.0.0.1:7700/ in a browser), and on Windows that's
-`cuelight-app.exe --serve` in the install folder. `--serve` takes `--enttec`
-or `--sim`, `--enttec-port /dev/ttyUSB0`, `--port`, `--show PATH`,
-`--data-dir DIR`, `--lan IP` and `--no-controller`, as does
-`cargo run -p server --`.
+http://127.0.0.1:7700/ in a browser). `--serve` takes `--enttec` or `--sim`,
+`--enttec-port /dev/ttyUSB0`, `--port`, `--show PATH`, `--data-dir DIR`,
+`--lan IP` and `--no-controller`, as does `cargo run -p server --`.
 
 If the window is blank on an NVIDIA laptop, start it with
 `WEBKIT_DISABLE_DMABUF_RENDERER=1`.

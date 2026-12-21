@@ -9,6 +9,7 @@ mod access;
 mod agents;
 pub mod cli;
 pub mod colors;
+#[cfg(target_os = "linux")]
 pub mod install;
 pub mod output;
 mod remote;
@@ -84,9 +85,6 @@ impl Config {
 
     /// Where the built screens probably are.
     pub fn default_ui_dir() -> Option<PathBuf> {
-        if let Some(d) = std::env::var_os("CUELIGHT_UI") {
-            return Some(PathBuf::from(d));
-        }
         if let Ok(exe) = std::env::current_exe()
             && let Some(dir) = exe.parent()
         {

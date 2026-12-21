@@ -9,14 +9,14 @@ describe('firewallSteps', () => {
   });
 
   it('says so when installing already opened the port', () => {
-    const s = firewallSteps({ os: 'linux', tool: 'ufw', command: 'sudo ufw allow Cuelight', opened: true }, '7700');
+    const s = firewallSteps({ os: 'linux', tool: 'ufw', command: 'sudo ufw allow 7700/tcp', opened: true }, '7700');
     expect(s.lead).toContain('network');
     expect(s.steps[0]).toContain('already');
     expect(s.command?.label).toContain('closed');
   });
 
   it('blames the firewall first when the port may be shut', () => {
-    const s = firewallSteps({ os: 'linux', tool: 'ufw', command: 'sudo ufw allow Cuelight', opened: false }, '7700');
+    const s = firewallSteps({ os: 'linux', tool: 'ufw', command: 'sudo ufw allow 7700/tcp', opened: false }, '7700');
     expect(s.lead).toContain('firewall');
   });
 

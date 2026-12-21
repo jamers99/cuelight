@@ -14,7 +14,8 @@ now, so keep it up to date when decisions change.
 The first version (steps 1 to 7 of the plan) is built and pushed, and so are
 step 8 (agent control over MCP, for setup), step 9 (fixture setup and the
 phone and tablet remote with a QR code), step 10 (the calmer design pass) and
-step 11 (installable packages that open the firewall port at install time).
+step 11 (installers that open the firewall port: now mise plus
+`cuelight install` on Linux, NSIS on Windows).
 Step 12 (groups for older shows) is on hold: James finds shift-click and
 All colors / All white enough for now. After that came the APC mini mk2 pads
 and faders (from the plan's "later" list), not yet tried with a real one, and
@@ -75,11 +76,9 @@ Decisions made while building, beyond the plan:
 
 ## Running and installing from the checkout
 
-README's **Development** section has both ways: running it straight from the
-checkout (`cargo run -p server` or `-p app`, after building `ui`), and
-installing this checkout the way a release installs (`mise run install`), so
-the udev rule and firewall step are in place too. Use the install when trying
-something on the real box with the ENTTEC or phones.
+See README's **Development** section. Run from the checkout for most work;
+use `mise run install` when trying something on the real box with the ENTTEC
+or phones, so the udev rule and firewall step are in place.
 
 ## Testing notes
 
@@ -117,39 +116,21 @@ something on the real box with the ENTTEC or phones.
 
 Packaging and releases:
 
-- Linux is mise only, like steno: a release carries
-  `cuelight-linux-x86_64.tar.gz` (the app binary renamed `cuelight`, plus
-  `ui/`), built by `scripts/build-linux.sh`. `mise use -g
-  github:jamers99/cuelight` puts it on PATH. The app finds its screens in
-  `ui/` beside itself (`Config::default_ui_dir`), on Windows too.
-- `cuelight install` (`crates/server/src/install.rs`) adds the app-menu entry
-  and icon under `~/.local/share`, pointing through mise's `latest` folder so
-  `mise up` needs no reinstall, then pipes `packaging/linux/cuelight-setup.sh`
-  (built in with `include_str!`) to `sudo sh -s`. That script adds the udev
-  rule (`/etc/udev/rules.d/70-cuelight-enttec.rules`, tags the ENTTEC's
-  serial port `uaccess` so no `uucp` group is needed) and opens TCP 7700 in
-  ufw (with a "Cuelight" app profile) or firewalld's default zone, noting what
-  it did in `/var/lib/cuelight/firewall`. With the note there it leaves the
-  firewall alone, and the Connect hint says the port is already open
-  (`opened` in `firewall_help`, `crates/server/src/remote.rs`).
-  `cuelight uninstall` undoes both; shows stay. Install refuses while the
-  old `cuelight-git` package (`/usr/lib/Cuelight`) is still installed.
-- The app never opens the firewall itself; only `cuelight install` and the
-  Windows installer do. The Windows NSIS installer adds and removes a netsh
-  rule (`packaging/windows/hooks.nsh`, per-machine install).
-- `cuelight --serve` (`cuelight-app.exe --serve` on Windows) runs with no
-  window. `cargo run -p server` is the same without WebKit.
-- `.github/workflows/packages.yml` builds the Linux tarball and the Windows
-  installer and checks each installs (the Linux check unpacks it in a
-  mise-like `<version>/` + `latest` layout and runs install and uninstall).
-  `release.yml` runs when a release is published on GitHub (tag like
-  `v1.2.0`): it calls packages.yml with the tag as `version`, stamped into the
-  workspace `Cargo.toml`, and attaches `cuelight-linux-x86_64.tar.gz`,
-  `cuelight-windows-x64-setup.exe` and `SHA256SUMS`. Names stay the same in
-  every release so mise and `releases/latest/download/` links work. No macOS
-  build.
-- `mise.toml` pins Node 26 and Rust stable, and has `build`, `install` and
-  `test` tasks.
+- Linux is mise only, like steno. `scripts/build-linux.sh` builds
+  `cuelight-linux-x86_64.tar.gz` (the `cuelight` program and `ui/`, which
+  `Config::default_ui_dir` finds beside it, on Windows too).
+- `cuelight install` / `uninstall` is `crates/server/src/install.rs`: an
+  app-menu entry through mise's `latest` folder (so `mise up` needs nothing
+  more), then `packaging/linux/cuelight-setup.sh` piped to `sudo sh -s` for
+  the ENTTEC udev rule and the firewall port. Rust picks the firewall
+  (`linux_firewall` in `remote.rs`) and the script notes what it opened in
+  `/var/lib/cuelight-firewall`, which the Connect hint reads. The app itself
+  never opens the firewall; the Windows NSIS installer does it there
+  (`packaging/windows/hooks.nsh`).
+- `packages.yml` builds and checks the Linux tarball (in a mise-like layout)
+  and the Windows installer. `release.yml` runs it when a release is
+  published, stamps the tag's version into `Cargo.toml`, and attaches the two
+  files under fixed names plus `SHA256SUMS`. No macOS build.
 - Not yet tried: a real release through mise, a real Windows install, the
   hint wording on Windows and Mac, the phone remote on a real phone.
 

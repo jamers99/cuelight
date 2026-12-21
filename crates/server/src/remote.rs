@@ -283,16 +283,11 @@ pub fn firewall_help(port: u16) -> FirewallHelp {
     } else {
         None
     };
-    // `cuelight install` adds a "Cuelight" ufw profile for the default port.
-    // Use it when it's there: the rule then reads as Cuelight, and goes with
-    // `cuelight uninstall`.
-    let installed = |path: &str| port == crate::DEFAULT_PORT && Path::new(path).exists();
-    let opened = os == "linux" && installed(OPENED_NOTE);
+    let opened = port == crate::DEFAULT_PORT && Path::new(OPENED_NOTE).exists();
     let command = match (os, tool) {
-        (_, Some("ufw")) if installed(UFW_PROFILE) => Some("sudo ufw allow Cuelight".to_string()),
         (_, Some("ufw")) => Some(format!("sudo ufw allow {port}/tcp")),
         (_, Some("firewalld")) => Some(format!(
-            "sudo firewall-cmd --permanent --add-port={port}/tcp && sudo firewall-cmd --reload"
+            "sudo firewall-cmd --permanent --add-port={port}/tcp && sudo firewall-cmd --add-port={port}/tcp"
         )),
         ("windows", _) => Some(format!(
             "netsh advfirewall firewall add rule name=\"Cuelight\" dir=in action=allow protocol=TCP localport={port} profile=private"
@@ -307,15 +302,14 @@ pub fn firewall_help(port: u16) -> FirewallHelp {
     }
 }
 
-/// Written by `cuelight install` (`packaging/linux/cuelight-setup.sh`): the
-/// ufw profile, and a note that it opened the default port, removed when
-/// `cuelight uninstall` closes it again.
-const UFW_PROFILE: &str = "/etc/ufw/applications.d/cuelight";
-const OPENED_NOTE: &str = "/var/lib/cuelight/firewall";
+/// Written by `cuelight install` (`packaging/linux/cuelight-setup.sh`) when it
+/// opened the default port, and removed when `cuelight uninstall` closes it.
+pub(crate) const OPENED_NOTE: &str = "/var/lib/cuelight-firewall";
 
 /// Which Linux firewall is in charge, from files anyone can read (asking the
-/// tools themselves needs root). Looked up once.
-fn linux_firewall() -> Option<&'static str> {
+/// tools themselves needs root). Looked up once. `cuelight install` opens
+/// the port in the same one.
+pub(crate) fn linux_firewall() -> Option<&'static str> {
     static FOUND: OnceLock<Option<&'static str>> = OnceLock::new();
     *FOUND.get_or_init(|| {
         let has = |names: &[&str]| {

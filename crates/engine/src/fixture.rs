@@ -250,34 +250,38 @@ pub fn parse_qxf(xml: &str) -> Result<FixtureDef, ParseError> {
             }
             Event::Text(t) => text.push_str(&t.xml10_content()),
             Event::CData(t) => text.push_str(&t.xml10_content()),
-            Event::GeneralRef(r) => {
-                let entity = format!("&{};", &*r);
-                let resolved =
-                    quick_xml::escape::unescape(&entity).map_err(|e| ParseError(e.to_string()))?;
-                text.push_str(&resolved);
-            }
-            Event::End(e) => {
-                let name = e.local_name().as_ref().to_string();
-                stack.pop();
+            Event::GeneralRef(r) => match r
+                .resolve_char_ref()
+                .map_err(|e| ParseError(e.to_string()))?
+            {
+                Some(c) => text.push(c),
+                None => text.push_str(
+                    quick_xml::escape::resolve_predefined_entity(&r)
+                        .ok_or_else(|| ParseError(format!("unknown entity &{};", &*r)))?,
+                ),
+            },
+            Event::End(_) => {
+                // The reader checks end tags match, so the name is the one pushed.
+                let name = stack.pop().unwrap_or_default();
                 let parent = stack.last().map(String::as_str);
-                let text = std::mem::take(&mut text).trim().to_string();
+                let t = text.trim();
                 match (parent, name.as_str()) {
-                    (Some("FixtureDefinition"), "Manufacturer") => def.manufacturer = text,
-                    (Some("FixtureDefinition"), "Model") => def.model = text,
-                    (Some("FixtureDefinition"), "Type") => def.kind = text,
+                    (Some("FixtureDefinition"), "Manufacturer") => def.manufacturer = t.into(),
+                    (Some("FixtureDefinition"), "Model") => def.model = t.into(),
+                    (Some("FixtureDefinition"), "Type") => def.kind = t.into(),
                     (Some("Channel"), "Group") => {
                         if let Some(ch) = channel.as_mut() {
-                            ch.group = Some(text);
+                            ch.group = Some(t.into());
                         }
                     }
                     (Some("Mode"), "Channel") => {
                         if let Some(m) = mode.as_mut() {
-                            m.channels.push(text);
+                            m.channels.push(t.into());
                         }
                     }
                     (Some("Channel"), "Capability") => {
                         if let (Some(ch), Some(mut c)) = (channel.as_mut(), capability.take()) {
-                            c.label = text;
+                            c.label = t.into();
                             ch.capabilities.push(c);
                         }
                     }
@@ -293,6 +297,7 @@ pub fn parse_qxf(xml: &str) -> Result<FixtureDef, ParseError> {
                     }
                     _ => {}
                 }
+                text.clear();
             }
             Event::Eof => break,
             _ => {}

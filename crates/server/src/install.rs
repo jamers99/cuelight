@@ -10,19 +10,21 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Stdio};
 
+use engine::showfile::write_atomic;
+
 const SETUP: &str = include_str!("../../../packaging/linux/cuelight-setup.sh");
 const ICON: &[u8] = include_bytes!("../../app/icons/128x128.png");
+const DESKTOP_PATH: &str = "applications/cuelight.desktop";
+const ICON_PATH: &str = "icons/hicolor/128x128/apps/cuelight.png";
 
-pub fn install() -> ExitCode {
-    finish(run_install())
-}
-
-pub fn uninstall() -> ExitCode {
-    finish(run_uninstall())
-}
-
-fn finish(result: Result<(), String>) -> ExitCode {
-    match result {
+/// `install` or `uninstall`.
+pub fn run(step: &str) -> ExitCode {
+    let done = if step == "install" {
+        install()
+    } else {
+        uninstall()
+    };
+    match done {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
             eprintln!("{e}");
@@ -31,63 +33,45 @@ fn finish(result: Result<(), String>) -> ExitCode {
     }
 }
 
-fn linux_only() -> Result<(), String> {
-    if cfg!(target_os = "linux") {
-        Ok(())
-    } else {
-        Err("This is for Linux. On Windows, use the installer.".into())
-    }
-}
-
-fn run_install() -> Result<(), String> {
-    linux_only()?;
-    if Path::new("/usr/lib/Cuelight").exists() {
-        return Err("An older Cuelight package is installed. Remove it first \
-             (sudo pacman -R cuelight-git), then run this again."
-            .into());
-    }
+fn install() -> Result<(), String> {
     let exe = std::env::current_exe().and_then(|p| p.canonicalize());
     let exe = stable_path(exe.map_err(|e| format!("Couldn't find this program: {e}"))?);
     let share = crate::data_home().ok_or("HOME isn't set")?;
-    write(&share.join(ICON_PATH), ICON)?;
-    write(&share.join(DESKTOP_PATH), desktop_entry(&exe).as_bytes())?;
+    for (path, bytes) in [
+        (ICON_PATH, ICON),
+        (DESKTOP_PATH, desktop_entry(&exe).as_bytes()),
+    ] {
+        let path = share.join(path);
+        write_atomic(&path, bytes)
+            .map_err(|e| format!("Couldn't write {}: {e}", path.display()))?;
+    }
     println!("Added Cuelight to the app menu.");
     println!(
         "Next, sudo sets up the ENTTEC (so you don't need the uucp group) and opens \
-         TCP 7700 so phones can join."
+         TCP {} so phones can join.",
+        crate::DEFAULT_PORT
     );
-    sudo_setup("install")?;
+    let firewall = crate::remote::linux_firewall().unwrap_or("none");
+    sudo_setup(&["install", firewall])?;
     println!(
         "Done. Open Cuelight from the app menu, or run `cuelight` (`cuelight --serve` for no window)."
     );
     Ok(())
 }
 
-fn run_uninstall() -> Result<(), String> {
-    linux_only()?;
+fn uninstall() -> Result<(), String> {
     if let Some(share) = crate::data_home() {
         for p in [DESKTOP_PATH, ICON_PATH] {
             let _ = std::fs::remove_file(share.join(p));
         }
     }
-    sudo_setup("uninstall")?;
+    sudo_setup(&["uninstall"])?;
     println!(
         "Removed from the app menu, the ENTTEC rule and the firewall. Your shows are still \
          in {}. To remove the program: mise uninstall github:jamers99/cuelight",
         crate::Config::default_data_dir().display()
     );
     Ok(())
-}
-
-const DESKTOP_PATH: &str = "applications/cuelight.desktop";
-const ICON_PATH: &str = "icons/hicolor/128x128/apps/cuelight.png";
-
-fn write(path: &Path, bytes: &[u8]) -> Result<(), String> {
-    let fail = |e: std::io::Error| format!("Couldn't write {}: {e}", path.display());
-    if let Some(dir) = path.parent() {
-        std::fs::create_dir_all(dir).map_err(fail)?;
-    }
-    std::fs::write(path, bytes).map_err(fail)
 }
 
 fn desktop_entry(exe: &Path) -> String {
@@ -114,9 +98,10 @@ fn stable_path(exe: PathBuf) -> PathBuf {
 }
 
 /// Run the setup script as root, piped in so there's no file to leave behind.
-fn sudo_setup(step: &str) -> Result<(), String> {
+fn sudo_setup(args: &[&str]) -> Result<(), String> {
     let mut child = Command::new("sudo")
-        .args(["sh", "-s", "--", step])
+        .args(["sh", "-s", "--"])
+        .args(args)
         .stdin(Stdio::piped())
         .spawn()
         .map_err(|e| format!("Couldn't run sudo: {e}"))?;
@@ -134,7 +119,7 @@ fn sudo_setup(step: &str) -> Result<(), String> {
     }
 }
 
-#[cfg(all(test, unix))]
+#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -162,5 +147,12 @@ mod tests {
         let entry = desktop_entry(Path::new("/home/me/mise/latest/cuelight"));
         assert!(entry.contains("Exec=\"/home/me/mise/latest/cuelight\"\n"));
         assert!(entry.starts_with("[Desktop Entry]\n"));
+    }
+
+    /// The script and the Connect panel's hint agree on the port and the note.
+    #[test]
+    fn setup_script_matches_the_app() {
+        assert!(SETUP.contains(&format!("\nport={}/tcp\n", crate::DEFAULT_PORT)));
+        assert!(SETUP.contains(&format!("\nnote={}\n", crate::remote::OPENED_NOTE)));
     }
 }

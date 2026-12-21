@@ -5,10 +5,6 @@ edition.workspace = true
 version.workspace = true
 publish.workspace = true
 
-[[bin]]
-name = "cuelight"
-path = "src/main.rs"
-
 [dependencies]
 axum = { version = "0.8", features = ["ws"] }
 controllers = { path = "../controllers" }

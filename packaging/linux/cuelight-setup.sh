@@ -1,29 +1,24 @@
 #!/bin/sh
 # Cuelight's one-time setup on Linux, run as root by `cuelight install` (and
-# undone by `cuelight uninstall`). The program carries this file inside it and
-# pipes it to `sudo sh -s`; the rest of the install needs no root.
+# undone by `cuelight uninstall`), which pipes this file to `sudo sh -s`:
 #
-#   sh cuelight-setup.sh install
+#   sh cuelight-setup.sh install ufw|firewalld|none
 #   sh cuelight-setup.sh uninstall
 #
 # 1. A udev rule so whoever is signed in can open the ENTTEC DMX USB Pro
 #    without joining the uucp group (dialout on Debian).
-# 2. TCP 7700 open in ufw or firewalld, so phones and tablets can join.
+# 2. TCP 7700 open in the firewall the app found (`linux_firewall` in
+#    crates/server/src/remote.rs), so phones and tablets can join.
 #
-# The firewall step notes what it did in /var/lib/cuelight/firewall. The app
-# reads that note so the Connect panel doesn't send you to open a port that's
-# already open, and installing again leaves a port someone closed on purpose
-# closed. Uninstall undoes what the note says.
+# The firewall step notes what it did in $note. The app reads that note so the
+# Connect panel doesn't send you to open a port that's already open, and
+# installing again leaves a port someone closed on purpose closed. Uninstall
+# undoes what the note says.
 
 PATH=/usr/sbin:/usr/bin:/sbin:/bin:$PATH
 rule=/etc/udev/rules.d/70-cuelight-enttec.rules
-profile=/etc/ufw/applications.d/cuelight
-note=/var/lib/cuelight/firewall
+note=/var/lib/cuelight-firewall
 port=7700/tcp
-
-has() { command -v "$1" >/dev/null 2>&1; }
-ufw_on() { grep -qx 'ENABLED=yes' /etc/ufw/ufw.conf 2>/dev/null; }
-firewalld_on() { firewall-cmd --state >/dev/null 2>&1; }
 
 reload_udev() {
   udevadm control --reload-rules 2>/dev/null
@@ -50,32 +45,23 @@ EOF
 open_port() {
   [ -e "$note" ] && return 0
   did=
-  # ufw if it's on, or if it's the only firewall here (a rule added while ufw
-  # is off is kept for when it's turned on). The same choice as
-  # `linux_firewall` in crates/server/src/remote.rs.
-  if has ufw && { ufw_on || ! has firewall-cmd; }; then
-    mkdir -p "${profile%/*}"
-    cat >"$profile" <<'EOF'
-[Cuelight]
-title=Cuelight
-description=Phones and tablets controlling the lights
-ports=7700/tcp
-EOF
-    ufw allow Cuelight >/dev/null 2>&1 && did=ufw
-  elif has firewall-cmd && firewalld_on; then
-    # The plain port, not a service: a service needs a --reload, which drops
-    # anyone's runtime-only rules.
-    zone=$(firewall-cmd --get-default-zone 2>/dev/null)
-    [ -n "$zone" ] &&
-      firewall-cmd --permanent --zone="$zone" --add-port="$port" >/dev/null 2>&1 &&
-      firewall-cmd --zone="$zone" --add-port="$port" >/dev/null 2>&1 &&
-      did="firewalld $zone"
-  fi
+  case "$1" in
+    # Works while ufw is off too: the rule is kept for when it's turned on.
+    ufw) ufw allow "$port" comment Cuelight >/dev/null && did=ufw ;;
+    # The plain port in the default zone, both saved and live. Not a
+    # --reload, which would drop anyone's runtime-only rules.
+    firewalld)
+      zone=$(firewall-cmd --get-default-zone) &&
+        firewall-cmd --permanent --zone="$zone" --add-port="$port" >/dev/null &&
+        firewall-cmd --zone="$zone" --add-port="$port" >/dev/null &&
+        did="firewalld $zone"
+      ;;
+  esac
   if [ -n "$did" ]; then
-    mkdir -p "${note%/*}" && echo "$did" >"$note" && chmod 644 "$note"
-    echo "Phones can reach this computer on port 7700 ($did)."
+    echo "$did" >"$note"
+    echo "Phones can reach this computer on port $port ($did)."
   else
-    echo "No firewall changed (none found, or it's off). The Connect panel says what to do if phones can't join."
+    echo "No firewall changed. If phones can't join, the Connect panel says what to do."
   fi
 }
 
@@ -83,28 +69,27 @@ close_port() {
   [ -e "$note" ] || return 0
   read -r tool zone <"$note"
   case "$tool" in
-    ufw) ufw delete allow Cuelight >/dev/null 2>&1 ;;
+    ufw) ufw delete allow "$port" >/dev/null ;;
     firewalld)
-      firewall-cmd --permanent --zone="$zone" --remove-port="$port" >/dev/null 2>&1
-      firewall-cmd --zone="$zone" --remove-port="$port" >/dev/null 2>&1
+      firewall-cmd --permanent --zone="$zone" --remove-port="$port" >/dev/null
+      firewall-cmd --zone="$zone" --remove-port="$port" >/dev/null
       ;;
   esac
   rm -f "$note"
-  rmdir "${note%/*}" 2>/dev/null
 }
 
 case "$1" in
   install)
     install_rule
-    open_port
+    open_port "$2"
     ;;
   uninstall)
     close_port
-    rm -f "$rule" "$profile"
+    rm -f "$rule"
     reload_udev
     ;;
   *)
-    echo "Usage: $0 install|uninstall" >&2
+    echo "Usage: $0 install ufw|firewalld|none, or $0 uninstall" >&2
     exit 64
     ;;
 esac

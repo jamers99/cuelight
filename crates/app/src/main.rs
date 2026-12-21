@@ -6,7 +6,7 @@
 //!
 //! `--serve` runs the server with no window instead, so one program covers
 //! both. On Linux, `install` and `uninstall` set it up after `mise use`
-//! (see `server::install`); the Linux download names this program `cuelight`.
+//! (see `server::install`).
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
@@ -28,8 +28,17 @@ fn main() -> std::process::ExitCode {
             let runtime = tokio::runtime::Runtime::new().expect("couldn't start");
             return runtime.block_on(server::cli::run(&args[1..]));
         }
-        Some("install") => return server::install::install(),
-        Some("uninstall") => return server::install::uninstall(),
+        #[cfg(target_os = "linux")]
+        Some(step @ ("install" | "uninstall")) => return server::install::run(step),
+        Some("-h" | "--help") => {
+            println!("Usage: cuelight             open the window");
+            println!(
+                "       cuelight install      add to the app menu, set up the ENTTEC and firewall (Linux)"
+            );
+            println!("       cuelight uninstall    undo that\n");
+            print!("{}", server::cli::HELP);
+            return std::process::ExitCode::SUCCESS;
+        }
         _ => {}
     }
     tauri::Builder::default()

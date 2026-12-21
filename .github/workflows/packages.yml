@@ -7,9 +7,9 @@ on:
   push:
     branches: [main]
     paths:
+      - 'crates/**'
+      - 'ui/**'
       - 'packaging/**'
-      - 'crates/app/**'
-      - 'crates/server/src/install.rs'
       - 'scripts/build-linux.sh'
       - '.github/workflows/packages.yml'
   workflow_dispatch:
@@ -28,21 +28,17 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - name: Stamp the release version
+        if: inputs.version
         shell: bash
+        # Cargo and Tauri refuse a version that isn't like 1.2.0.
+        run: sed -i "s/^version = .*/version = \"${VERSION#v}\"/" Cargo.toml
         env:
           VERSION: ${{ inputs.version }}
-        run: |
-          if [ -n "$VERSION" ]; then
-            [[ "${VERSION#v}" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]] || {
-              echo "::error::Tag $VERSION isn't a version like v1.2.0"; exit 1; }
-            sed -i "s/^version = \".*\"/version = \"${VERSION#v}\"/" Cargo.toml
-            grep '^version' Cargo.toml
-          fi
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - run: |
           sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev libudev-dev libasound2-dev pkg-config ufw
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev libasound2-dev ufw
       - uses: actions/setup-node@v7
         with:
           node-version: 26
@@ -70,13 +66,13 @@ jobs:
           test -f ~/.local/share/icons/hicolor/128x128/apps/cuelight.png
           test -f /etc/udev/rules.d/70-cuelight-enttec.rules
           # ufw is installed here but off, which still keeps the rule.
-          sudo ufw show added | grep -q 'allow Cuelight'
-          grep -qx ufw /var/lib/cuelight/firewall
+          sudo ufw show added | grep -q 'allow 7700/tcp'
+          grep -qx ufw /var/lib/cuelight-firewall
           ./cuelight uninstall
           test ! -e "$apps"
           test ! -e /etc/udev/rules.d/70-cuelight-enttec.rules
-          if sudo ufw show added | grep -q 'allow Cuelight'; then echo "rule left after uninstall"; exit 1; fi
-          test ! -e /var/lib/cuelight/firewall
+          if sudo ufw show added | grep -q 'allow 7700/tcp'; then echo "rule left after uninstall"; exit 1; fi
+          test ! -e /var/lib/cuelight-firewall
       - uses: actions/upload-artifact@v7
         with:
           name: cuelight-linux-x86_64
@@ -89,16 +85,12 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - name: Stamp the release version
+        if: inputs.version
         shell: bash
+        # Cargo and Tauri refuse a version that isn't like 1.2.0.
+        run: sed -i "s/^version = .*/version = \"${VERSION#v}\"/" Cargo.toml
         env:
           VERSION: ${{ inputs.version }}
-        run: |
-          if [ -n "$VERSION" ]; then
-            [[ "${VERSION#v}" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]] || {
-              echo "::error::Tag $VERSION isn't a version like v1.2.0"; exit 1; }
-            sed -i "s/^version = \".*\"/version = \"${VERSION#v}\"/" Cargo.toml
-            grep '^version' Cargo.toml
-          fi
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - uses: actions/setup-node@v7
@@ -108,7 +100,7 @@ jobs:
           cache-dependency-path: ui/package-lock.json
       - run: npm ci && npm run build
         working-directory: ui
-      - run: npx --yes @tauri-apps/cli@2 build --bundles nsis
+      - run: npx --yes @tauri-apps/cli@2 build
         working-directory: crates/app
       - name: Install quietly and check the firewall rule
         shell: pwsh
