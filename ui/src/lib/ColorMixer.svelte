@@ -1,7 +1,9 @@
 <script lang="ts">
   // Mix a color three ways: warm to cool white, hue and strength, or the
   // red, green and blue mix itself. Every slider has - / + for small steps.
+  import { untrack } from 'svelte';
   import Slider from './Slider.svelte';
+  import { Echoes } from './echoes';
   import { conn } from './connection.svelte';
   import { dialogs } from './dialogs.svelte';
   import {
@@ -47,39 +49,41 @@
   let strength = $state(1);
   let kelvin = $state(1800);
   let shown = $state<Rgb>({ r: 255, g: 255, b: 255 });
-  // When we last changed the color here. The stage echoes each change back a
-  // moment later, so follow it only once the person has stopped moving.
-  let pickedAt = 0;
-  const SETTLE_MS = 800;
-
-  /** Show this color and move the sliders to it. */
+  /** Show this color, moving only the sliders that don't already make it. */
   function sync(c: Rgb) {
     shown = c;
-    const hs = toHueStrength(c);
-    if (hs.strength > 0.01) hue = hs.hue;
-    strength = hs.strength;
-    const k = toKelvin(c);
-    if (k !== null) kelvin = k;
+    if (!sameColor(fromHueStrength(hue, strength), c)) {
+      const hs = toHueStrength(c);
+      if (hs.strength > 0.01) hue = hs.hue;
+      strength = hs.strength;
+    }
+    if (!sameColor(fromKelvin(kelvin), c)) {
+      const k = toKelvin(c);
+      if (k !== null) kelvin = k;
+    }
   }
 
-  // Follow the stage when the color changes from somewhere else.
+  // Follow the stage when its color changes from somewhere else, but not when
+  // it is only showing a color sent from here (that would pull a drag back).
+  const echoes = new Echoes();
   $effect(() => {
-    if (!color || sameColor(color, shown)) return;
-    if (performance.now() - pickedAt < SETTLE_MS) return;
-    sync(color);
+    const c = color;
+    if (c && echoes.fromElsewhere(c)) untrack(() => sync(c));
   });
 
   // Send at most once a frame while dragging.
-  let pending: Rgb | null = null;
+  let queued: Rgb | null = null;
   function pick(c: Rgb) {
     shown = c;
-    pickedAt = performance.now();
-    if (pending === null) requestAnimationFrame(flush);
-    pending = c;
+    if (queued === null) requestAnimationFrame(flush);
+    queued = c;
   }
   function flush() {
-    if (pending) onpick(pending);
-    pending = null;
+    if (queued) {
+      echoes.sent(queued);
+      onpick(queued);
+    }
+    queued = null;
   }
 
   function setKelvin(k: number) {
