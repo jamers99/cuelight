@@ -1,26 +1,125 @@
 name: Release
 
 # Publishing a release on GitHub (Releases → Draft a new release, with a new
-# tag like v1.2.0) builds the Linux download and the Windows installer from
-# that tag and attaches them, with a SHA256SUMS file. The names stay the same
-# in every release, so mise finds the Linux one and
+# tag like v1.2.0) builds the Linux download (a tarball for
+# `mise use github:jamers99/cuelight`) and the Windows installer from that
+# tag, checks each one installs, and attaches them with a SHA256SUMS file. The
+# names stay the same in every release, so mise finds the Linux one and
 # .../releases/latest/download/<name> always works.
+#
+# Run it by hand (Actions → Release → Run workflow) to build and check both
+# without a release; nothing is attached then. ci.yml covers every push.
 on:
   release:
     types: [published]
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
-  packages:
-    uses: ./.github/workflows/packages.yml
-    with:
-      version: ${{ github.event.release.tag_name }}
+  linux:
+    name: Linux (the mise download)
+    # The oldest supported Ubuntu, so the program runs on older glibc too.
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v7
+      - name: Stamp the release version
+        if: github.event_name == 'release'
+        shell: bash
+        # Cargo and Tauri refuse a version that isn't like 1.2.0.
+        run: sed -i "s/^version = .*/version = \"${VERSION#v}\"/" Cargo.toml
+        env:
+          VERSION: ${{ github.event.release.tag_name }}
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev libasound2-dev ufw
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+      - run: scripts/build-linux.sh
+      - name: Unpack it the way mise does, and run it
+        run: |
+          # mise keeps each version in its own folder with a `latest` link beside it.
+          mise="$RUNNER_TEMP/mise"
+          mkdir -p "$mise/1.0.0" && ln -s ./1.0.0 "$mise/latest"
+          tar xzf target/dist/cuelight-linux-x86_64.tar.gz -C "$mise/1.0.0"
+          cd "$mise/1.0.0"
+          test -f ui/index.html
+          ./cuelight --serve --port 7740 --data-dir "$RUNNER_TEMP/lights" & pid=$!
+          for i in $(seq 1 30); do curl -sf http://127.0.0.1:7740/ | grep -q '<title>Cuelight' && break; sleep 1; done
+          curl -sf http://127.0.0.1:7740/ | grep -q '<title>Cuelight'
+          kill $pid; wait $pid || true
+      - name: cuelight install, then uninstall
+        run: |
+          cd "$RUNNER_TEMP/mise/1.0.0"
+          apps=~/.local/share/applications/cuelight.desktop
+          ./cuelight install
+          grep -qx "Exec=\"$RUNNER_TEMP/mise/latest/cuelight\"" "$apps"
+          test -f ~/.local/share/icons/hicolor/128x128/apps/cuelight.png
+          test -f /etc/udev/rules.d/70-cuelight-enttec.rules
+          # ufw is installed here but off, which still keeps the rule.
+          sudo ufw show added | grep -q 'allow 7700/tcp'
+          grep -qx ufw /var/lib/cuelight-firewall
+          ./cuelight uninstall
+          test ! -e "$apps"
+          test ! -e /etc/udev/rules.d/70-cuelight-enttec.rules
+          if sudo ufw show added | grep -q 'allow 7700/tcp'; then echo "rule left after uninstall"; exit 1; fi
+          test ! -e /var/lib/cuelight-firewall
+      - uses: actions/upload-artifact@v7
+        with:
+          name: cuelight-linux-x86_64
+          path: target/dist/cuelight-linux-x86_64.tar.gz
+          retention-days: 30
+
+  windows:
+    name: Windows installer
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Stamp the release version
+        if: github.event_name == 'release'
+        shell: bash
+        # Cargo and Tauri refuse a version that isn't like 1.2.0.
+        run: sed -i "s/^version = .*/version = \"${VERSION#v}\"/" Cargo.toml
+        env:
+          VERSION: ${{ github.event.release.tag_name }}
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+      - run: npm ci && npm run build
+        working-directory: ui
+      - run: npx --yes @tauri-apps/cli@2 build
+        working-directory: crates/app
+      - name: Install quietly and check the firewall rule
+        shell: pwsh
+        run: |
+          $setup = Get-ChildItem target/release/bundle/nsis/*-setup.exe | Select-Object -First 1
+          Start-Process $setup.FullName -ArgumentList '/S' -Wait
+          $rule = Get-NetFirewallRule -DisplayName 'Cuelight' | Get-NetFirewallPortFilter
+          if ($rule.LocalPort -ne '7700') { throw "no firewall rule for 7700" }
+          $uninstall = Get-ChildItem "$env:ProgramFiles\Cuelight\uninstall.exe"
+          Start-Process $uninstall.FullName -ArgumentList '/S' -Wait
+          Start-Sleep -Seconds 5
+          if (Get-NetFirewallRule -DisplayName 'Cuelight' -ErrorAction SilentlyContinue) { throw "rule left after uninstall" }
+      - uses: actions/upload-artifact@v7
+        with:
+          name: windows-installer
+          path: target/release/bundle/nsis/*-setup.exe
+          retention-days: 30
 
   attach:
     name: Attach installers to the release
-    needs: packages
+    needs: [linux, windows]
+    if: github.event_name == 'release'
     runs-on: ubuntu-latest
     permissions:
       contents: write

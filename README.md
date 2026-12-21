@@ -133,8 +133,9 @@ http://127.0.0.1:7710/ that the app picks up like the real one.
 On GitHub, draft a new release with a new tag like `v1.2.0` and publish it. The
 **Release** workflow builds the Linux download and the Windows installer from
 that tag, stamped with its version, and attaches them; `mise up` then finds
-it. The **Packages** workflow builds and checks the same two when the
-packaging changes, or by hand.
+it. **CI** runs the tests and builds the app on every push; to try packaging
+changes before a release, run **Release** by hand (it builds and checks both
+without attaching anything).
 
 ### Layout
 

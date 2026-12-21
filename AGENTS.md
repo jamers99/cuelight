@@ -137,10 +137,12 @@ Packaging and releases:
   `/var/lib/cuelight-firewall`, which the Connect hint reads. The app itself
   never opens the firewall; the Windows NSIS installer does it there
   (`packaging/windows/hooks.nsh`).
-- `packages.yml` builds and checks the Linux tarball (in a mise-like layout)
-  and the Windows installer. `release.yml` runs it when a release is
-  published, stamps the tag's version into `Cargo.toml`, and attaches the two
-  files under fixed names plus `SHA256SUMS`. No macOS build.
+- `release.yml` runs when a release is published: it stamps the tag's
+  version into `Cargo.toml`, builds and checks the Linux tarball (in a
+  mise-like layout) and the Windows installer, and attaches them under fixed
+  names plus `SHA256SUMS`. Run by hand, it builds and checks without
+  attaching. `ci.yml` (tests, browser tests, a Linux build of the app) runs on
+  every push. No macOS build.
 - Not yet tried: a real release through mise, a real Windows install, the
   hint wording on Windows and Mac, the phone remote on a real phone.
 
