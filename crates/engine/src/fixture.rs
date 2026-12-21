@@ -7,7 +7,7 @@
 use std::collections::BTreeMap;
 
 use quick_xml::events::{BytesStart, Event};
-use quick_xml::Reader;
+use quick_xml::{Reader, XmlVersion};
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -155,7 +155,7 @@ impl std::error::Error for ParseError {}
 fn attr(e: &BytesStart, name: &str) -> Result<Option<String>, ParseError> {
     match e.try_get_attribute(name) {
         Ok(Some(a)) => a
-            .unescape_value()
+            .normalized_value(XmlVersion::Implicit1_0)
             .map(|v| Some(v.into_owned()))
             .map_err(|e| ParseError(e.to_string())),
         Ok(None) => Ok(None),
@@ -172,8 +172,10 @@ fn attr_u8(e: &BytesStart, name: &str) -> Result<u8, ParseError> {
 
 /// Read a QLC+ `.qxf` fixture definition.
 pub fn parse_qxf(xml: &str) -> Result<FixtureDef, ParseError> {
+    // Text comes in pieces (entities like &amp; arrive on their own), so it
+    // is gathered here and taken when the element it's in ends.
     let mut reader = Reader::from_str(xml);
-    reader.config_mut().trim_text(true);
+    let mut text = String::new();
 
     let mut def = FixtureDef {
         manufacturer: String::new(),
@@ -196,7 +198,7 @@ pub fn parse_qxf(xml: &str) -> Result<FixtureDef, ParseError> {
         match event {
             Event::Start(ref e) | Event::Empty(ref e) => {
                 let empty = matches!(event, Event::Empty(_));
-                let name = String::from_utf8_lossy(e.local_name().as_ref()).into_owned();
+                let name = e.local_name().as_ref().to_string();
                 let parent = stack.last().map(String::as_str);
                 match (parent, name.as_str()) {
                     (Some("FixtureDefinition"), "Channel") => {
@@ -246,42 +248,36 @@ pub fn parse_qxf(xml: &str) -> Result<FixtureDef, ParseError> {
                     stack.push(name);
                 }
             }
-            Event::Text(t) => {
-                let text = t
-                    .unescape()
-                    .map_err(|e| ParseError(e.to_string()))?
-                    .into_owned();
-                let here = stack.last().map(String::as_str);
-                let parent = stack.len().checked_sub(2).map(|i| stack[i].as_str());
-                match (parent, here) {
-                    (Some("FixtureDefinition"), Some("Manufacturer")) => def.manufacturer = text,
-                    (Some("FixtureDefinition"), Some("Model")) => def.model = text,
-                    (Some("FixtureDefinition"), Some("Type")) => def.kind = text,
-                    (Some("Channel"), Some("Group")) => {
+            Event::Text(t) => text.push_str(&t.xml10_content()),
+            Event::CData(t) => text.push_str(&t.xml10_content()),
+            Event::GeneralRef(r) => {
+                let entity = format!("&{};", &*r);
+                let resolved = quick_xml::escape::unescape(&entity)
+                    .map_err(|e| ParseError(e.to_string()))?;
+                text.push_str(&resolved);
+            }
+            Event::End(e) => {
+                let name = e.local_name().as_ref().to_string();
+                stack.pop();
+                let parent = stack.last().map(String::as_str);
+                let text = std::mem::take(&mut text).trim().to_string();
+                match (parent, name.as_str()) {
+                    (Some("FixtureDefinition"), "Manufacturer") => def.manufacturer = text,
+                    (Some("FixtureDefinition"), "Model") => def.model = text,
+                    (Some("FixtureDefinition"), "Type") => def.kind = text,
+                    (Some("Channel"), "Group") => {
                         if let Some(ch) = channel.as_mut() {
                             ch.group = Some(text);
                         }
                     }
-                    (Some("Channel"), Some("Capability")) => {
-                        if let Some(c) = capability.as_mut() {
-                            c.label = text;
-                        }
-                    }
-                    (Some("Mode"), Some("Channel")) => {
+                    (Some("Mode"), "Channel") => {
                         if let Some(m) = mode.as_mut() {
                             m.channels.push(text);
                         }
                     }
-                    _ => {}
-                }
-            }
-            Event::End(e) => {
-                let name = String::from_utf8_lossy(e.local_name().as_ref()).into_owned();
-                stack.pop();
-                let parent = stack.last().map(String::as_str);
-                match (parent, name.as_str()) {
                     (Some("Channel"), "Capability") => {
-                        if let (Some(ch), Some(c)) = (channel.as_mut(), capability.take()) {
+                        if let (Some(ch), Some(mut c)) = (channel.as_mut(), capability.take()) {
+                            c.label = text;
                             ch.capabilities.push(c);
                         }
                     }
@@ -636,6 +632,19 @@ mod tests {
         assert_eq!(d("Program"), 0); // "No function" 0-31
         assert_eq!(d("Strobe"), 0); // open 0-15
         assert_eq!(d("Dimmer Speed"), 52); // "mode off"
+    }
+
+    #[test]
+    fn reads_entities_in_text() {
+        let def = parse_qxf(
+            r#"<FixtureDefinition><Manufacturer>A &amp; B</Manufacturer><Model> X&#13;</Model>
+               <Channel Name="Dim"><Capability Min="0" Max="255">Open &lt;full&gt;</Capability></Channel>
+               </FixtureDefinition>"#,
+        )
+        .unwrap();
+        assert_eq!(def.manufacturer, "A & B");
+        assert_eq!(def.model, "X");
+        assert_eq!(def.channel("Dim").unwrap().capabilities[0].label, "Open <full>");
     }
 
     #[test]
