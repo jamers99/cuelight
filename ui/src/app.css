@@ -1,24 +1,55 @@
-/* One small dark palette with a single accent (blue). GO green and the
-   danger red are for those two jobs only. Keep borders and buttons quiet. */
+/* The "instrument" look: graphite panels like a lighting desk, keys with a
+   small light that shows what is on, and recessed backlit displays for the
+   things you read at a glance (now and next, the cue list, typed values).
+   One accent (orange) marks what is picked. GO green is for GO only, and red
+   is for Blackout and show mode. No glow; the only gradients are fills that
+   show a value (fader levels, color tracks). Fonts are IBM Plex, bundled so
+   the booth laptop needs no internet. */
+@import '@fontsource/ibm-plex-sans/latin-400.css';
+@import '@fontsource/ibm-plex-sans/latin-500.css';
+@import '@fontsource/ibm-plex-sans/latin-600.css';
+@import '@fontsource/ibm-plex-sans-condensed/latin-600.css';
+@import '@fontsource/ibm-plex-mono/latin-400.css';
+@import '@fontsource/ibm-plex-mono/latin-500.css';
+
 :root {
-  --bg: #0d0e11;
-  --surface: #14161a;
-  --surface-2: #1b1d22;
-  --surface-3: #23262c;
-  --line: #22252b;
-  --line-strong: #30343c;
-  --text: #e7e8ea;
-  --text-2: #b3b7bf;
-  --muted: #7d828c;
-  --accent: #7aa2ff;
-  --accent-soft: #7aa2ff1f;
-  --on-accent: #0b1222;
-  --go: #1f9d55;
-  --go-hover: #23b061;
-  --danger: #e5484d;
-  --danger-soft: #e5484d1f;
-  --warn: #e0a43a;
-  --warn-soft: #e0a43a1a;
+  --bg: #141516;
+  --surface: #1e1f21;
+  --surface-2: #2b2d30;
+  --surface-3: #34363a;
+  --line: #0e0f10;
+  --line-strong: #3a3c40;
+  --text: #e8e8e4;
+  --text-2: #b4b7bb;
+  --muted: #8e9196;
+  --accent: #ff6a2b;
+  --accent-soft: #ff6a2b24;
+  --on-accent: #1a0d05;
+  --led-off: #3d4044;
+  --go: #2fb36a;
+  --go-hover: #38c477;
+  --on-go: #04170c;
+  --danger: #ff5a4f;
+  --danger-soft: #ff5a4f1f;
+  --warn: #f0b44a;
+  --warn-soft: #f0b44a1a;
+
+  /* The backlit displays. */
+  --lcd: #0d100f;
+  --lcd-text: #d6e4da;
+  --lcd-dim: #82918a;
+  --lcd-go: #7cf0a8;
+
+  /* Key bevels: a lit top edge and a shadow under, like a real key. */
+  --shadow: #0b0c0d;
+  --key-edge: inset 0 1px 0 #3b3d41, 0 2px 0 var(--shadow);
+  --key-edge-pressed: inset 0 1px 0 #3b3d41, 0 1px 0 var(--shadow);
+  --module-edge: inset 0 1px 0 #2a2b2e, 0 1px 0 var(--shadow);
+  --lcd-edge: inset 0 2px 6px #000000aa;
+
+  --font: 'IBM Plex Sans', system-ui, sans-serif;
+  --font-label: 'IBM Plex Sans Condensed', 'IBM Plex Sans', sans-serif;
+  --font-mono: 'IBM Plex Mono', ui-monospace, monospace;
 
   --fs-xs: 12px;
   --fs-sm: 13px;
@@ -27,18 +58,12 @@
   --fs-xl: 22px;
   --fs-2xl: 30px;
 
-  --radius: 10px;
-  --radius-sm: 6px;
-  --gap: 12px;
+  --radius: 8px;
+  --radius-sm: 5px;
+  --gap: 14px;
 
   color-scheme: dark;
-  font-family:
-    Inter,
-    system-ui,
-    -apple-system,
-    'Segoe UI',
-    Roboto,
-    sans-serif;
+  font-family: var(--font);
   font-size: var(--fs);
   line-height: 1.4;
   color: var(--text);
@@ -57,18 +82,24 @@ body,
   height: 100%;
 }
 
+/* Every button is a key. */
 button {
-  font: inherit;
+  font-family: var(--font-label);
+  font-weight: 600;
+  font-size: 12.5px;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
   color: inherit;
   background: var(--surface-2);
-  border: 1px solid transparent;
+  border: 0;
   border-radius: var(--radius-sm);
+  box-shadow: var(--key-edge);
   padding: 0 12px;
   min-height: 32px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
+  gap: 7px;
   cursor: pointer;
   white-space: nowrap;
   transition: background-color 0.1s;
@@ -78,11 +109,16 @@ button:hover:not(:disabled) {
   background: var(--surface-3);
 }
 
+button:active:not(:disabled) {
+  transform: translateY(1px);
+  box-shadow: var(--key-edge-pressed);
+}
+
 button:focus-visible,
 input:focus-visible,
 select:focus-visible {
   outline: 2px solid var(--accent);
-  outline-offset: 1px;
+  outline-offset: 2px;
 }
 
 button:disabled {
@@ -90,22 +126,67 @@ button:disabled {
   cursor: default;
 }
 
+/* A key's light: .led shows it off, .on lights it. A .lamp is the same
+   light on its own. */
+button.led::before,
+button.on::before,
+.lamp {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--led-off);
+  flex: none;
+}
+
+button.on::before,
+.lamp.on {
+  background: var(--accent);
+}
+
+/* A button with no key look, for things that are clickable but drawn by
+   their own component (cue numbers, whole rows, readouts). */
+button.bare,
+button.bare:hover:not(:disabled),
+button.bare:active:not(:disabled) {
+  background: transparent;
+  box-shadow: none;
+  transform: none;
+  font: inherit;
+  letter-spacing: inherit;
+  text-transform: inherit;
+}
+
+/* Plain text buttons: menus, links, small actions. */
 button.quiet {
   background: transparent;
+  box-shadow: none;
+  font-family: var(--font);
+  font-weight: 400;
+  font-size: var(--fs);
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--text-2);
 }
 
 button.quiet:hover:not(:disabled) {
   background: var(--surface-2);
+  color: var(--text);
+}
+
+button.quiet:active:not(:disabled) {
+  transform: none;
+  box-shadow: none;
 }
 
 button.primary {
   background: var(--accent);
   color: var(--on-accent);
-  font-weight: 600;
+  box-shadow: inset 0 1px 0 #ff9461, 0 2px 0 #7a2a08;
 }
 
 button.primary:hover:not(:disabled) {
-  background: #8fb1ff;
+  background: #ff7d45;
 }
 
 button.danger {
@@ -117,32 +198,92 @@ button.danger:hover:not(:disabled) {
 }
 
 button.on {
-  background: var(--accent-soft);
-  color: var(--accent);
+  color: var(--text);
 }
 
+/* Inputs read like the displays. */
 input,
 select {
-  font: inherit;
-  color: inherit;
-  background: var(--surface-2);
-  border: 1px solid var(--line-strong);
-  border-radius: var(--radius-sm);
+  font-family: var(--font-mono);
+  font-size: var(--fs-sm);
+  color: var(--lcd-text);
+  background: var(--lcd);
+  border: 0;
+  border-radius: 4px;
+  box-shadow: var(--lcd-edge);
   padding: 0 10px;
-  min-height: 32px;
+  min-height: 34px;
 }
 
-input[type='range'] {
-  padding: 0;
-  min-height: 0;
-  border: none;
-  background: none;
-  accent-color: var(--accent);
+input::placeholder {
+  color: var(--lcd-dim);
+  opacity: 1;
 }
 
 input[type='checkbox'] {
   min-height: 0;
+  box-shadow: none;
   accent-color: var(--accent);
+}
+
+/* A fader: a thin slot with a cap you grab, filled up to its level.
+   Set --fill on the element (0% to 100%). */
+input[type='range'] {
+  -webkit-appearance: none;
+  appearance: none;
+  padding: 0;
+  min-height: 0;
+  height: 30px;
+  margin: 0;
+  background: transparent;
+  box-shadow: none;
+  border-radius: 0;
+  cursor: pointer;
+  /* Drag sideways to move it; a vertical swipe still scrolls the page. */
+  touch-action: pan-y;
+}
+
+input[type='range']::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 2px;
+  background: linear-gradient(to right, var(--accent) var(--fill, 0%), var(--shadow) var(--fill, 0%));
+}
+
+input[type='range']::-moz-range-track {
+  height: 4px;
+  border-radius: 2px;
+  background: var(--shadow);
+}
+
+input[type='range']::-moz-range-progress {
+  height: 4px;
+  border-radius: 2px;
+  background: var(--accent);
+}
+
+input[type='range']::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 16px;
+  height: 28px;
+  margin-top: -12px;
+  border-radius: 3px;
+  background: #3e4045 linear-gradient(to right, transparent 7px, var(--text) 7px, var(--text) 8px, transparent 8px) center / 100% 60% no-repeat;
+  box-shadow: inset 0 1px 0 #50535a, 0 2px 0 var(--shadow);
+}
+
+input[type='range']::-moz-range-thumb {
+  width: 16px;
+  height: 28px;
+  border: 0;
+  border-radius: 3px;
+  background: #3e4045 linear-gradient(to right, transparent 7px, var(--text) 7px, var(--text) 8px, transparent 8px) center / 100% 60% no-repeat;
+  box-shadow: inset 0 1px 0 #50535a, 0 2px 0 var(--shadow);
+}
+
+input[type='range']:disabled {
+  opacity: 0.4;
+  cursor: default;
 }
 
 label {
@@ -153,19 +294,34 @@ label {
   color: var(--muted);
 }
 
+/* A module: one raised graphite plate. */
 .panel {
   background: var(--surface);
-  border: 1px solid var(--line);
   border-radius: var(--radius);
+  box-shadow: var(--module-edge);
+}
+
+/* A recessed backlit display. */
+.lcd {
+  background: var(--lcd);
+  color: var(--lcd-text);
+  border-radius: 4px;
+  box-shadow: var(--lcd-edge);
+}
+
+h2,
+.label {
+  font-family: var(--font-label);
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--muted);
+  margin: 0;
 }
 
 h2 {
-  font-size: var(--fs-xs);
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-  color: var(--muted);
-  margin: 0 0 10px;
-  font-weight: 600;
+  margin-bottom: 10px;
 }
 
 h3 {
@@ -176,7 +332,7 @@ h3 {
 
 code,
 .mono {
-  font-family: ui-monospace, 'JetBrains Mono', 'SF Mono', Menlo, monospace;
+  font-family: var(--font-mono);
   font-size: var(--fs-sm);
 }
 

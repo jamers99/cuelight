@@ -73,11 +73,10 @@
     justify-content: space-between;
     font-size: var(--fs-sm);
   }
-  .label {
-    color: var(--text-2);
-  }
   .readout {
-    color: var(--muted);
+    font-family: var(--font-mono);
+    font-size: var(--fs-xs);
+    color: var(--text-2);
   }
   .line {
     display: flex;
@@ -85,51 +84,54 @@
     gap: 8px;
   }
   .nudge {
-    width: 36px;
-    height: 36px;
+    width: 34px;
+    height: 34px;
     min-height: 0;
     padding: 0;
     flex: none;
+    font-family: var(--font-mono);
     font-size: 18px;
-    border-radius: 50%;
   }
+  /* A colored track you can see the color on; the global fader fill is off. */
   input[type='range'] {
     flex: 1;
     min-width: 0;
-    height: 32px;
+    height: 30px;
     margin: 0;
-    -webkit-appearance: none;
-    appearance: none;
     background: var(--track);
-    border-radius: 16px;
-    box-shadow: inset 0 0 0 1px #0005;
-    touch-action: none;
-    cursor: pointer;
+    border-radius: 4px;
+    box-shadow: inset 0 0 0 1px #0007, 0 1px 0 #2a2b2e;
+  }
+  input[type='range']::-webkit-slider-runnable-track {
+    height: 100%;
+    background: transparent;
+  }
+  input[type='range']::-moz-range-track,
+  input[type='range']::-moz-range-progress {
+    background: transparent;
   }
   input[type='range']::-webkit-slider-thumb {
     -webkit-appearance: none;
     appearance: none;
-    width: 30px;
+    margin-top: 0;
+    width: 14px;
     height: 30px;
-    border-radius: 50%;
-    background: #fff0;
+    border-radius: 3px;
+    background: transparent;
     border: 3px solid #fff;
     box-shadow:
       0 0 0 1px #000a,
       inset 0 0 0 1px #000a;
   }
   input[type='range']::-moz-range-thumb {
-    width: 24px;
+    width: 8px;
     height: 24px;
-    border-radius: 50%;
+    border-radius: 3px;
     background: transparent;
     border: 3px solid #fff;
     box-shadow:
       0 0 0 1px #000a,
       inset 0 0 0 1px #000a;
-  }
-  input[type='range']::-moz-range-track {
-    background: transparent;
   }
   .disabled {
     opacity: 0.35;

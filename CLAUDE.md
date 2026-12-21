@@ -44,11 +44,24 @@ Decisions made while building, beyond the plan:
 - Phones join over the LAN with a 6-digit code (cookie `lights_remote`, locks
   after 20 wrong codes). Only the laptop can switch output or change agent or remote
   settings. The server checks the Host header on both listeners.
+- Joined phones and tablets keep their screen on (`ui/src/lib/keepAwake.ts`).
+  Browsers only offer the Screen Wake Lock API on https or localhost, so on
+  the LAN's plain http it plays a tiny silent looping video instead
+  (`ui/public/keep-awake.*`, the NoSleep.js trick), started by a tap. Not yet
+  tried on a real phone.
+- The phone layout has two tabs: Run (playback and the cue list) and Stage.
+- Where the cue list isn't editable (show mode, phones), tapping anywhere on
+  a cue's row goes to it; while editing, only the number does.
 - Lock order: `App::lock()` before `App::access()`.
 - Screens use in-app dialogs (`dialogs.svelte.ts`), never `prompt()` or
   `confirm()`.
-- Design: dark, quiet surfaces from the palette in `app.css`, one accent, no
-  glow or gradients. GO stays the one bright thing.
+- Design: the "instrument" look in `app.css`, like a lighting desk. Buttons
+  are graphite keys; `.led` gives a key an indicator light that `.on` lights.
+  `.lcd` is a backlit display (stage, Now/Next, cue list, readouts). Range
+  inputs are faders and need `--fill` set. IBM Plex Sans, Condensed (labels,
+  keys) and Mono (numbers), bundled with @fontsource. One accent, orange, for
+  what's picked or on; GO stays the one bright green key. No glow. James finds
+  stock dark-dashboard and serif-plus-mono "AI app" looks cliché.
 
 ## Testing notes
 

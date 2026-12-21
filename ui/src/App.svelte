@@ -14,6 +14,7 @@
   import ConnectPanel from './lib/ConnectPanel.svelte';
   import JoinScreen from './lib/JoinScreen.svelte';
   import PhoneLayout from './lib/PhoneLayout.svelte';
+  import { keepAwake } from './lib/keepAwake';
   import Dialog from './lib/Dialog.svelte';
   import EmptyStage from './lib/EmptyStage.svelte';
 
@@ -34,6 +35,11 @@
   });
 
   onMount(() => conn.start());
+
+  // A phone or tablet running the show keeps its screen on.
+  $effect(() => {
+    if (conn.remote && !conn.needsCode) return keepAwake();
+  });
 
   const isSpace = (e: KeyboardEvent) => e.key === ' ' || e.code === 'Space';
 
@@ -110,8 +116,9 @@
     {:else}
       <main>
         <div class="left">
-          <section class="stage-wrap panel">
-            <Stage mode={showMode ? 'view' : 'pick'} />
+          <section class="stage-wrap panel" aria-label="Stage">
+            <h2>Stage</h2>
+            <Stage mode={showMode ? 'view' : 'pick'} fill={width > 1000} />
             {#if noLights && !showMode}
               <EmptyStage
                 onsetup={() => (view = 'fixtures')}
@@ -119,7 +126,6 @@
               />
             {/if}
           </section>
-          <LivePanel />
           {#if !showMode}
             <Programmer />
           {/if}
@@ -128,7 +134,11 @@
           {/if}
         </div>
         <div class="right">
-          <Playback />
+          <section class="playback-wrap panel" aria-label="Playback">
+            <h2>Playback</h2>
+            <Playback />
+            <LivePanel />
+          </section>
           <CueList editable={!showMode} />
         </div>
       </main>
@@ -166,9 +176,23 @@
     min-height: 0;
     overflow-y: auto;
   }
+  .stage-wrap,
+  .playback-wrap {
+    padding: 12px 14px 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .stage-wrap h2,
+  .playback-wrap h2 {
+    margin: 0;
+  }
+  /* The stage takes the height that's left, so the record buttons stay in
+     view on a laptop and the stage grows in show mode. */
   .stage-wrap {
     position: relative;
-    padding: 6px;
+    flex: 1 0 auto;
+    min-height: 300px;
   }
   .loading {
     margin: auto;
@@ -225,6 +249,9 @@
     }
     .right {
       order: -1;
+    }
+    .stage-wrap {
+      min-height: 0;
     }
   }
 </style>

@@ -117,7 +117,8 @@
 
 <div class="patch">
   <div class="main">
-    <section class="panel stage-wrap">
+    <section class="panel stage-wrap" aria-label="Stage">
+      <h2>Stage</h2>
       <Stage mode="place" />
       <p class="hint muted">Drag lights to where they hang, and drag the + to aim each beam. Click a light to edit it.</p>
     </section>
@@ -134,7 +135,7 @@
       {:else}
         <table>
           <thead>
-            <tr><th>Name</th><th>Fixture</th><th>Channels</th><th>Group</th></tr>
+            <tr class="label"><th>Name</th><th>Fixture</th><th>Channels</th><th>Group</th></tr>
           </thead>
           <tbody>
             {#each [...lights].sort((a, b) => a.address - b.address) as l (l.id)}
@@ -273,7 +274,7 @@
         </button>
       {:else}
         <h2>Add lights</h2>
-        <div class="search">
+        <div class="lcd search">
           <Icon name="search" size={15} />
           <input bind:value={query} placeholder="Search by maker or model, like chauvet slimpar" aria-label="Search fixtures" />
         </div>
@@ -320,14 +321,14 @@
     overflow-y: auto;
   }
   .stage-wrap {
-    padding: 6px;
+    padding: 12px 14px 10px;
   }
   .hint {
-    margin: 0 10px 6px;
+    margin: 10px 2px 0;
     font-size: var(--fs-sm);
   }
   .list {
-    padding: 16px;
+    padding: 12px 14px 14px;
   }
   .problems {
     margin: 0 0 12px;
@@ -341,16 +342,20 @@
     width: 100%;
     border-collapse: collapse;
   }
+  /* The header row is a .label; th only needs its weight back. */
   th {
     text-align: left;
-    font-weight: 500;
-    font-size: var(--fs-xs);
-    color: var(--muted);
+    font-weight: inherit;
     padding: 0 8px 6px;
   }
   td {
     padding: 7px 8px;
     border-top: 1px solid var(--line);
+    box-shadow: inset 0 1px 0 #26272a;
+  }
+  td.num {
+    font-family: var(--font-mono);
+    font-size: var(--fs-sm);
   }
   tbody tr {
     cursor: pointer;
@@ -428,22 +433,24 @@
   .note {
     color: var(--warn);
   }
+  /* One display with the icon inside it, like the other inputs. */
   .search {
     display: flex;
     align-items: center;
     gap: 8px;
-    background: var(--surface-2);
-    border: 1px solid var(--line-strong);
-    border-radius: var(--radius-sm);
     padding-left: 10px;
-    color: var(--muted);
+    color: var(--lcd-dim);
+  }
+  .search:has(input:focus-visible) {
+    outline: 2px solid var(--accent);
+    outline-offset: 1px;
   }
   .search input {
     flex: 1;
-    border: none;
+    min-width: 0;
     background: none;
+    box-shadow: none;
     padding-left: 0;
-    color: var(--text);
   }
   .search input:focus-visible {
     outline: none;

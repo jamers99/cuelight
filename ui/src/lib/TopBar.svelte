@@ -71,13 +71,13 @@
       {st?.show.name ?? 'Cuelight'}
     </button>
     {#if meta}
-      <span class="saved" data-testid="saved">
+      <span class="saved label" data-testid="saved">
         {#if meta.last_save_error}
-          <span class="err">Not saved</span>
+          <span class="lamp bad"></span><span class="err">Not saved</span>
         {:else if meta.unsaved}
-          Saving…
+          <span class="lamp busy"></span>Saving…
         {:else}
-          Saved
+          <span class="lamp ok"></span>Saved
         {/if}
       </span>
     {/if}
@@ -85,14 +85,14 @@
 
   {#if !showMode}
     <nav class="tabs" aria-label="Screens">
-      <button class:sel={view === 'cues'} onclick={() => (view = 'cues')} tabindex="-1">Cues</button>
-      <button class:sel={view === 'fixtures'} onclick={() => (view = 'fixtures')} tabindex="-1">Fixtures</button>
+      <button class="led" class:on={view === 'cues'} onclick={() => (view = 'cues')} tabindex="-1">Cues</button>
+      <button class="led" class:on={view === 'fixtures'} onclick={() => (view = 'fixtures')} tabindex="-1">Fixtures</button>
     </nav>
 
     <div class="tools">
       <div class="menu-wrap">
-        <button class="quiet" onclick={() => (menu = menu === 'file' ? null : 'file')} tabindex="-1">
-          File <Icon name="chevron" size={14} />
+        <button onclick={() => (menu = menu === 'file' ? null : 'file')} tabindex="-1">
+          File <Icon name="chevron" size={13} />
         </button>
         {#if menu === 'file'}
           <div class="menu panel">
@@ -108,10 +108,10 @@
           </div>
         {/if}
       </div>
-      <button class="quiet" onclick={() => conn.send({ type: 'undo' })} disabled={!st?.can_undo} title="Undo (Ctrl+Z)" tabindex="-1">Undo</button>
-      <button class="quiet" onclick={() => conn.send({ type: 'redo' })} disabled={!st?.can_redo} title="Redo (Ctrl+Shift+Z)" tabindex="-1">Redo</button>
+      <button class="icon" onclick={() => conn.send({ type: 'undo' })} disabled={!st?.can_undo} title="Undo (Ctrl+Z)" aria-label="Undo" tabindex="-1"><Icon name="undo" size={15} /></button>
+      <button class="icon" onclick={() => conn.send({ type: 'redo' })} disabled={!st?.can_redo} title="Redo (Ctrl+Shift+Z)" aria-label="Redo" tabindex="-1"><Icon name="redo" size={15} /></button>
       {#if view === 'cues'}
-        <button class="quiet dmx-btn" class:on={showDmx} onclick={() => (showDmx = !showDmx)} tabindex="-1">DMX values</button>
+        <button class="led dmx-btn" class:on={showDmx} onclick={() => (showDmx = !showDmx)} tabindex="-1">DMX values</button>
       {/if}
     </div>
   {/if}
@@ -119,29 +119,28 @@
   <div class="spacer"></div>
 
   {#if !conn.connected}
-    <span class="status bad"><Icon name="dot" size={10} />Reconnecting…</span>
+    <span class="status-text bad"><span class="lamp bad"></span>Reconnecting…</span>
   {/if}
 
   {#if onconnect}
     <button
-      class="quiet connect"
+      class="led connect"
+      class:on={remoteOn || agentsOn}
+      class:busy={meta?.agents.busy}
       onclick={onconnect}
       tabindex="-1"
       title="Phones, tablets and AI agents"
       aria-label="Connect phones, tablets and agents"
       data-testid="connect"
     >
-      {#if remoteOn || agentsOn}
-        <span class="dot-on" class:busy={meta?.agents.busy}></span>
-      {/if}
       Connect
-      {#if remoteOn && meta?.remote.devices}<span class="count num">{meta.remote.devices}</span>{/if}
+      {#if remoteOn && meta?.remote.devices}<span class="lcd count">{meta.remote.devices}</span>{/if}
     </button>
   {/if}
 
   <div class="menu-wrap">
     <button
-      class="quiet status"
+      class="lcd status"
       class:bad={meta && !meta.output_status.ok}
       class:live={meta?.output === 'enttec' && meta.output_status.ok}
       title={meta?.output_status.detail ?? ''}
@@ -150,7 +149,7 @@
       tabindex="-1"
       data-testid="output"
     >
-      <Icon name="dot" size={10} />
+      <span class="lamp"></span>
       {meta?.output_status.text ?? '…'}
     </button>
     {#if menu === 'output'}
@@ -171,8 +170,8 @@
     title="Show mode hides editing and keeps the screen awake"
     aria-label={showMode ? 'Show mode is on, switch to program mode' : 'Program mode, switch to show mode'}
   >
-    <span class:sel={!showMode}>Program</span>
-    <span class:sel={showMode} class="show">Show</span>
+    <span class:sel={!showMode}><span class="lamp" class:on={!showMode}></span>Program</span>
+    <span class:sel={showMode} class="show"><span class="lamp" class:on={showMode}></span>Show</span>
   </button>
 </header>
 
@@ -180,17 +179,19 @@
   .top {
     display: flex;
     align-items: center;
-    gap: 6px;
-    padding: 8px 12px;
-    border-bottom: 1px solid var(--line);
-    background: var(--surface);
+    gap: 8px;
+    padding: 10px 14px;
+    background: #1b1c1e;
+    box-shadow: 0 1px 0 #0b0c0d;
     flex-wrap: wrap;
+    position: relative;
+    z-index: 5;
   }
   .title {
     display: flex;
-    align-items: baseline;
-    gap: 8px;
-    margin-right: 8px;
+    align-items: center;
+    gap: 10px;
+    margin-right: 10px;
     min-width: 0;
   }
   .show-name {
@@ -200,34 +201,36 @@
     text-overflow: ellipsis;
     font-size: var(--fs-lg);
     font-weight: 600;
+    color: var(--text);
     padding: 0 6px;
   }
   .saved {
-    font-size: var(--fs-xs);
-    color: var(--muted);
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
   }
   .err {
     color: var(--danger);
   }
-  .tabs {
-    display: flex;
-    background: var(--bg);
-    border-radius: var(--radius-sm);
-    padding: 2px;
-    margin-right: 6px;
+  .lamp.ok {
+    background: var(--go-hover);
   }
-  .tabs button {
-    min-height: 28px;
-    background: transparent;
-    color: var(--muted);
+  .lamp.busy {
+    background: var(--warn);
   }
-  .tabs button.sel {
-    background: var(--surface-3);
-    color: var(--text);
+  .lamp.bad {
+    background: var(--danger);
   }
+  .tabs,
   .tools {
     display: flex;
-    gap: 2px;
+    gap: 6px;
+  }
+  .tabs {
+    margin-right: 6px;
+  }
+  .icon {
+    padding: 0 9px;
   }
   .spacer {
     flex: 1;
@@ -237,7 +240,7 @@
   }
   .menu {
     position: absolute;
-    top: calc(100% + 6px);
+    top: calc(100% + 8px);
     left: 0;
     z-index: 20;
     display: flex;
@@ -246,8 +249,7 @@
     padding: 4px;
     gap: 1px;
     background: var(--surface-2);
-    border-color: var(--line-strong);
-    box-shadow: 0 8px 24px #0006;
+    box-shadow: var(--module-edge), 0 10px 28px #000a;
   }
   .menu.right {
     left: auto;
@@ -274,63 +276,86 @@
     white-space: pre-wrap;
   }
   .status {
-    font-size: var(--fs-sm);
-    color: var(--text-2);
-    gap: 6px;
-  }
-  .status :global(svg) {
-    color: var(--muted);
-  }
-  .status.live :global(svg) {
-    color: var(--go-hover);
-  }
-  .status.bad :global(svg) {
-    color: var(--warn);
-  }
-  span.status {
-    display: inline-flex;
-    align-items: center;
-    padding: 0 8px;
-  }
-  .connect {
-    font-size: var(--fs-sm);
-    color: var(--text-2);
-    gap: 5px;
-  }
-  .dot-on {
-    width: 7px;
-    height: 7px;
-    border-radius: 50%;
-    background: var(--accent);
-  }
-  .count {
-    background: var(--surface-3);
-    border-radius: 9px;
-    padding: 0 6px;
+    font-family: var(--font-mono);
+    font-weight: 400;
     font-size: var(--fs-xs);
-    color: var(--text);
+    letter-spacing: 0.02em;
+    min-height: 32px;
   }
-  .dot-on.busy {
+  .status:hover:not(:disabled) {
+    background: #141917;
+  }
+  .status:active:not(:disabled) {
+    transform: none;
+    box-shadow: var(--lcd-edge);
+  }
+  .status:disabled {
+    opacity: 1;
+  }
+  .status .lamp {
+    background: var(--lcd-dim);
+  }
+  .status.live .lamp {
+    background: var(--go-hover);
+  }
+  .status.bad .lamp {
     background: var(--warn);
   }
+  .status-text {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 0 8px;
+    font-size: var(--fs-sm);
+  }
+  .status-text.bad {
+    color: var(--warn);
+  }
+  .connect.busy::before {
+    background: var(--warn);
+  }
+  .count {
+    border-radius: 3px;
+    padding: 0 5px;
+    font-family: var(--font-mono);
+    font-weight: 400;
+  }
   .mode {
-    padding: 2px;
-    gap: 0;
-    background: var(--bg);
+    padding: 0;
+    gap: 6px;
+    background: transparent;
+    box-shadow: none;
     min-height: 32px;
   }
   .mode:hover:not(:disabled) {
-    background: var(--bg);
+    background: transparent;
   }
-  .mode span {
-    padding: 4px 10px;
-    border-radius: 4px;
+  .mode:active:not(:disabled) {
+    transform: none;
+    box-shadow: none;
+  }
+  .mode > span {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    min-height: 32px;
+    padding: 0 12px;
+    border-radius: var(--radius-sm);
+    background: var(--surface-2);
+    box-shadow: var(--key-edge);
     color: var(--muted);
-    font-size: var(--fs-sm);
   }
-  .mode span.sel {
+  .mode:hover > span:not(.sel) {
     background: var(--surface-3);
+  }
+  .mode > span.sel {
     color: var(--text);
+  }
+  .mode span.show.sel {
+    color: #ffd2cc;
+  }
+  .show .lamp.on {
+    background: var(--danger);
   }
   @media (max-width: 1000px) {
     .dmx-btn,
@@ -340,10 +365,5 @@
     .title {
       margin-right: 0;
     }
-  }
-  .mode span.show.sel {
-    background: var(--danger);
-    color: white;
-    font-weight: 600;
   }
 </style>

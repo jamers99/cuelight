@@ -9,8 +9,9 @@
   import type { Light, SimLight } from './types';
 
   // pick: click to pick lights. place: drag lights to move them (setup).
-  // view: look only (show mode).
-  let { mode = 'pick' }: { mode?: 'pick' | 'place' | 'view' } = $props();
+  // view: look only (show mode). fill: take the height the parent gives it
+  // (flex) instead of the drawing's own shape.
+  let { mode = 'pick', fill = false }: { mode?: 'pick' | 'place' | 'view'; fill?: boolean } = $props();
   const editable = $derived(mode !== 'view');
 
   const W = 1000;
@@ -112,6 +113,7 @@
   );
 </script>
 
+<div class="lcd screen" class:fill>
 <svg bind:this={svgEl} viewBox="0 0 {W} {H}" class="stage" class:placing={mode === 'place'} role="img" aria-label="Stage view">
   <defs>
     {#each lights as l (l.id)}
@@ -130,9 +132,9 @@
   </defs>
 
   <!-- Stage floor -->
-  <rect x="20" y={FLOOR_TOP} width={W - 40} height={FLOOR_BOTTOM - FLOOR_TOP} rx="14" class="floor" />
-  <text x={W / 2} y={FLOOR_TOP + 24} class="label upstage">Back of stage</text>
-  <text x={W / 2} y={H - 8} class="label">Audience</text>
+  <rect x="20" y={FLOOR_TOP} width={W - 40} height={FLOOR_BOTTOM - FLOOR_TOP} rx="4" class="floor" />
+  <text x={W / 2} y={FLOOR_TOP + 24} class="mark upstage">Back of stage</text>
+  <text x={W / 2} y={H - 8} class="mark">Audience</text>
 
   <!-- Pools of light on the floor, where each beam lands -->
   <g style="mix-blend-mode: screen">
@@ -170,7 +172,18 @@
   {#each lights as l (l.id)}
     {@const p = pos(l)}
     {@const s = sim(l.id)}
-    {@const parts = l.name.split(', ')}
+    <!-- Names break at commas. Near an edge they also break at spaces, to
+         stay narrow, and the label moves in just enough to stay on the
+         stage. Half widths are estimated from the mono type (each letter is
+         0.6em): 14px names, 12.5px "ch N · 100%" lines. -->
+    {@const half = (ps: string[], addr: string) =>
+      Math.max(addr.length * 12.5, ...ps.map((t) => t.length * 14)) * 0.3 + 4}
+    {@const addr = `ch ${l.address} · 100%`}
+    {@const byComma = l.name.split(', ')}
+    {@const commaHalf = half(byComma, addr)}
+    {@const parts = p.x < commaHalf || p.x > W - commaHalf ? l.name.split(/,? /) : byComma}
+    {@const h = parts === byComma ? commaHalf : half(parts, addr)}
+    {@const tx = clamp(p.x, h, W - h) - p.x}
     <g
       class="light"
       class:selected={selection.has(l.id)}
@@ -190,17 +203,17 @@
       aria-label={l.name}
       onkeydown={() => {}}
     >
-      <circle r="30" class="ring" />
+      <rect x="-28" y="-28" width="56" height="56" rx="10" class="ring" />
       <circle r="22" fill="url(#lens-{l.id})" class="lens" class:strobe={s.strobe} />
       {#if live.has(l.id)}
         <circle r="6" cx="22" cy="-22" class="live-dot" />
       {/if}
       <text y="50" class="name">
         {#each parts as part, i}
-          <tspan x="0" dy={i === 0 ? 0 : 16}>{part}</tspan>
+          <tspan x={tx} dy={i === 0 ? 0 : 16}>{part}</tspan>
         {/each}
       </text>
-      <text y={68 + (parts.length - 1) * 16} class="addr">ch {l.address} · {Math.round(s.intensity * 100)}%</text>
+      <text x={tx} y={68 + (parts.length - 1) * 16} class="addr">ch {l.address} · {Math.round(s.intensity * 100)}%</text>
     </g>
   {/each}
 
@@ -234,30 +247,48 @@
     {/each}
   {/if}
 </svg>
+</div>
 
 <style>
+  /* The display the stage is drawn on, with a dot grid like a plot. */
+  .screen {
+    position: relative;
+    overflow: hidden;
+    background-image: radial-gradient(circle, #1c2320 1.2px, transparent 1.6px);
+    background-size: 20px 20px;
+  }
+  .fill {
+    flex: 1;
+    min-height: 240px;
+  }
   .stage {
     width: 100%;
     height: auto;
     display: block;
     user-select: none;
   }
+  .fill .stage {
+    position: absolute;
+    inset: 0;
+    height: 100%;
+  }
   .placing {
     touch-action: none;
   }
   .floor {
-    fill: #121317;
-    stroke: var(--line);
+    fill: none;
+    stroke: #26302b;
   }
-  .label {
-    fill: var(--muted);
-    font-size: 15px;
+  .mark {
+    fill: var(--lcd-dim);
+    font-family: var(--font-mono);
+    font-size: 14px;
     text-anchor: middle;
     letter-spacing: 0.1em;
     text-transform: uppercase;
   }
   .bar {
-    stroke: #2c3038;
+    stroke: #26302b;
     stroke-width: 5;
     stroke-linecap: round;
   }
@@ -306,30 +337,35 @@
     stroke: var(--accent);
   }
   .ring {
-    fill: #0b0c0f;
-    stroke: #30343c;
+    fill: #1a1d1c;
+    stroke: #333936;
     stroke-width: 2;
   }
   .light.selected .ring {
     stroke: var(--accent);
-    stroke-width: 3;
+    stroke-width: 4;
   }
   .lens {
     stroke: #00000055;
   }
   .live-dot {
     fill: var(--warn);
-    stroke: #0b0c0f;
+    stroke: var(--lcd);
     stroke-width: 2;
   }
   .name {
-    fill: var(--text-2);
+    fill: var(--lcd-text);
+    font-family: var(--font-mono);
     font-size: 14px;
     text-anchor: middle;
   }
+  .light.selected .name {
+    fill: #ffb08a;
+  }
   .addr {
-    fill: var(--muted);
-    font-size: 13px;
+    fill: var(--lcd-dim);
+    font-family: var(--font-mono);
+    font-size: 12.5px;
     text-anchor: middle;
   }
   .strobe {

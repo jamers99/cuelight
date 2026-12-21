@@ -107,6 +107,9 @@ test('show mode hides the editing tools', async ({ page }) => {
   await page.locator('.mode').click();
   await expect(page.getByRole('button', { name: 'Record new cue' })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'GO', exact: true })).toBeVisible();
+  // Running the show, tapping anywhere on a cue's row goes to it.
+  await page.getByRole('button', { name: 'Go to cue 1, Blue wash' }).click();
+  await expect(now(page)).toContainText('Blue wash');
   await page.locator('.mode').click();
   await expect(page.getByRole('button', { name: 'Record new cue' })).toBeVisible();
 });
