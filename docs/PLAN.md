@@ -1,6 +1,6 @@
 # Lighting app plan (from QLC+)
 
-Dec 13, 2026 · James Esh. Copied from the Claude Doc "Lighting app plan (from QLC+)" on Dec 15, 2026; the doc is the living version.
+Dec 13, 2026 · James Esh. Copied from the Claude Doc "Lighting app plan (from QLC+)" on Dec 15, 2026. This file is now the living version; the doc was archived on Dec 20, 2026 and is out of date.
 
 ## Recommendation in short
 

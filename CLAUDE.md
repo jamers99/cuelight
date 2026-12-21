@@ -3,8 +3,9 @@
 This repo is James's own lighting app for a church theatre rig (six lights, one
 ENTTEC DMX USB Pro, Linux laptop running Omarchy/Arch). Read `docs/PLAN.md`
 before starting work: it has the stack, the core model, playback rules,
-show-day safety rules and the ordered first-version steps. The plan is a copy of
-a Claude Doc; if they disagree, ask.
+show-day safety rules and the ordered first-version steps. It started as a copy
+of a Claude Doc, but that doc is archived and out of date: this file is the plan
+now, so keep it up to date when decisions change.
 
 ## Where things stand
 
