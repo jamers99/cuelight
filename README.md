@@ -6,16 +6,23 @@ The plan is in [docs/PLAN.md](docs/PLAN.md).
 
 ## Getting started
 
-Download the installer for your computer from the
-[latest release](https://github.com/jamers99/cuelight/releases/latest):
+**Linux** (with [mise](https://mise.jdx.dev) and WebKitGTK, which Omarchy
+has; elsewhere install `webkit2gtk-4.1`):
 
-| Computer | File | Install |
-| --- | --- | --- |
-| Windows | `Cuelight_*_x64-setup.exe` | Run it. It asks for admin rights so it can let phones through Windows Firewall. |
-| Arch / Omarchy | `cuelight-git-*.pkg.tar.zst` | `sudo pacman -U cuelight-git-*.pkg.tar.zst` |
-| Debian / Ubuntu | `Cuelight_*_amd64.deb` | `sudo apt install ./Cuelight_*_amd64.deb` |
-| Fedora | `Cuelight-*.x86_64.rpm` | `sudo dnf install ./Cuelight-*.x86_64.rpm` |
-| Any Linux | `Cuelight_*_amd64.AppImage` | `chmod +x` it and run it. No firewall or ENTTEC setup, see below. |
+```bash
+mise use -g github:jamers99/cuelight
+mise exec -- cuelight install
+```
+
+`cuelight install` adds Cuelight to the app menu, then asks for sudo once to
+let you use the ENTTEC without joining a group and to open TCP 7700 so phones
+can join. **Updates:** `mise up`. `cuelight uninstall` undoes the install
+(your shows stay).
+
+**Windows:** download
+[`cuelight-windows-x64-setup.exe`](https://github.com/jamers99/cuelight/releases/latest/download/cuelight-windows-x64-setup.exe)
+and run it. It asks for admin rights so it can let phones through Windows
+Firewall.
 
 Open **Cuelight** from the app menu. The stage starts empty: press **Set up
 lights**, search the fixture library (about 1,700 lights from QLC+) for yours,
@@ -29,10 +36,6 @@ Simulator to ENTTEC. Close QLC+ first: it holds the box while it's open.
 Before a show, turn on **Show mode**. It hides the editing tools and keeps the
 screen from locking. If the app crashes it comes back at the same cue, so the
 stage never drops to dark.
-
-The installers open TCP 7700 in the firewall for phones and let whoever is
-signed in use the ENTTEC. The AppImage can't, so there open the port yourself
-and join the `uucp` group (`dialout` on Debian).
 
 ## Phones and tablets
 
@@ -69,19 +72,20 @@ change can be undone. **Stop agents** and **New token** cut them off.
 
 ## Command-line options
 
-`cuelight` runs with no window (open http://127.0.0.1:7700/ in a browser);
-`cuelight-app` opens the window. On Windows, `cuelight-app.exe --serve` runs
-with no window. With no window it takes `--enttec` or `--sim`,
-`--enttec-port /dev/ttyUSB0`, `--port`, `--show PATH`, `--data-dir DIR`,
-`--lan IP` and `--no-controller` (`cargo run -p server --` takes the same).
+`cuelight` opens the window; `cuelight --serve` runs with no window (open
+http://127.0.0.1:7700/ in a browser), and on Windows that's
+`cuelight-app.exe --serve` in the install folder. `--serve` takes `--enttec`
+or `--sim`, `--enttec-port /dev/ttyUSB0`, `--port`, `--show PATH`,
+`--data-dir DIR`, `--lan IP` and `--no-controller`, as does
+`cargo run -p server --`.
 
 If the window is blank on an NVIDIA laptop, start it with
 `WEBKIT_DISABLE_DMABUF_RENDERER=1`.
 
 ## Development
 
-You need Rust and Node 22. The window app also needs WebKitGTK
-(`sudo pacman -S webkit2gtk-4.1` on Arch).
+You need Rust and Node 26 (`mise install` sets both up from `mise.toml`). The
+window app also needs WebKitGTK (`sudo pacman -S webkit2gtk-4.1` on Arch).
 
 ### Run it from the checkout
 
@@ -99,25 +103,24 @@ For hot reload of the screens, run `cargo run -p server -- --dev` and
 
 ### Install it from the checkout
 
-Builds this checkout (uncommitted changes included) into the same package a
-release installs, udev rule and firewall step included. Best for trying a build
-on the real box.
+Builds this checkout (uncommitted changes included) into the same download a
+release has and runs `cuelight install` from it, so the app menu, ENTTEC rule
+and firewall are set up too. Best for trying a build on the real box.
 
 ```sh
-scripts/install-local.sh               # Arch: build, package, sudo pacman -U
-scripts/install-local.sh --build-only  # just the package, into target/
+mise run install     # build, then cuelight install (asks for sudo)
+mise run build       # just build, into target/dist/
 ```
 
-Elsewhere, build the screens as above, then
-`cd crates/app && npx @tauri-apps/cli@2 build` and install the file it puts in
-`target/release/bundle/`.
+The app menu then opens this build until you run `cuelight install` from
+mise's copy again. To build the Windows installer (on Windows):
+`cd crates/app && npx @tauri-apps/cli@2 build`.
 
 ### Tests
 
 ```sh
-cargo fmt --all && cargo clippy --all-targets && cargo test
-cd ui && npm run check && npm test
-npm run e2e                    # Playwright, after npm run build
+mise run test                  # fmt, clippy, cargo test, then npm run check and npm test in ui
+cd ui && npm run e2e           # Playwright, after npm run build
 ```
 
 `cargo test` skips the window app (`crates/app`), so it runs without WebKitGTK.
@@ -128,9 +131,10 @@ http://127.0.0.1:7710/ that the app picks up like the real one.
 ### Releasing
 
 On GitHub, draft a new release with a new tag like `v1.2.0` and publish it. The
-**Release** workflow builds every installer from that tag, stamped with its
-version, and attaches them to the release. The **Packages** workflow builds the
-same installers (as run artifacts) when the packaging changes, or by hand.
+**Release** workflow builds the Linux download and the Windows installer from
+that tag, stamped with its version, and attaches them; `mise up` then finds
+it. The **Packages** workflow builds and checks the same two when the
+packaging changes, or by hand.
 
 ### Layout
 
@@ -142,7 +146,8 @@ same installers (as run artifacts) when the packaging changes, or by hand.
 - `crates/app`: the Tauri window, which runs the server inside it.
 - `crates/controller-sim`, `crates/dmx-test`: the tools above.
 - `ui`: the Svelte 5 screens.
-- `packaging`: what the installers ship.
+- `packaging`: the root setup `cuelight install` runs, and the Windows
+  installer's firewall hook. `scripts/build-linux.sh` builds the Linux download.
 
 ## Credits
 

@@ -77,9 +77,9 @@ Decisions made while building, beyond the plan:
 
 README's **Development** section has both ways: running it straight from the
 checkout (`cargo run -p server` or `-p app`, after building `ui`), and
-installing this checkout as a real package (`scripts/install-local.sh` on
-Arch) so the udev rule and firewall step are in place too. Use the install
-when trying something on the real box with the ENTTEC or phones.
+installing this checkout the way a release installs (`mise run install`), so
+the udev rule and firewall step are in place too. Use the install when trying
+something on the real box with the ENTTEC or phones.
 
 ## Testing notes
 
@@ -115,39 +115,43 @@ when trying something on the real box with the ENTTEC or phones.
 - Run `cargo fmt --all`, `cargo clippy --all-targets` and `cargo test` before
   committing, and `npm run check && npm test` in `ui` when the screens change.
 
-Packaging (step 11):
+Packaging and releases:
 
-- `.github/workflows/packages.yml` builds .deb, .rpm, AppImage, the Windows
-  NSIS installer and the Arch package (`packaging/arch/PKGBUILD`), and checks
-  each one installs. Files it ships live in `packaging/`.
-- `.github/workflows/release.yml` runs when a release is published on GitHub
-  (new tag like `v1.2.0`): it calls packages.yml with the tag as `version`,
-  which is stamped into the workspace `Cargo.toml` for the .deb, .rpm,
-  AppImage and Windows builds (the Arch package keeps its `r<count>.<hash>`
-  version), and attaches every file plus `SHA256SUMS` to the release. No
-  macOS build yet.
-- The app never opens the firewall itself; the installers do. The Windows
-  installer adds and removes a netsh rule (`packaging/windows/hooks.nsh`,
-  per-machine install). The .deb, .rpm and Arch package run
-  `packaging/linux/cuelight-firewall` (installed as
-  `/usr/lib/Cuelight/cuelight-firewall`) after install and before removal:
-  it opens TCP 7700 with `ufw allow Cuelight` or as a port in firewalld's
-  default zone, and notes what it did in `/var/lib/cuelight/firewall`. With
-  that note there, upgrades leave the firewall alone (so a port someone closed
-  stays closed) and the Connect hint says the firewall is already open
-  (`opened` in `firewall_help`, `crates/server/src/remote.rs`). They still ship
-  the ufw profile and firewalld service, and `firewall_help` points at them
-  when they are installed and the port is `DEFAULT_PORT`. The AppImage has no
-  install step, so there the hint is the fix.
-- `cuelight-app --serve` runs the server with no window, using the
-  bundled screens; `/usr/bin/cuelight` is a shell wrapper for it.
-- Linux packages (not the AppImage) ship `70-cuelight-enttec.rules`, which tags
-  the ENTTEC's serial port `uaccess` so the signed-in user can open it without
-  the `uucp`/`dialout` group (QLC+'s rule only covers the raw USB device).
-  `scripts/install-local.sh` builds the checkout into the Arch package and
-  installs it, for trying local builds on the real box.
-- Not yet tried: a real Windows install, the hint wording on Windows and Mac,
-  the phone remote on a real phone.
+- Linux is mise only, like steno: a release carries
+  `cuelight-linux-x86_64.tar.gz` (the app binary renamed `cuelight`, plus
+  `ui/`), built by `scripts/build-linux.sh`. `mise use -g
+  github:jamers99/cuelight` puts it on PATH. The app finds its screens in
+  `ui/` beside itself (`Config::default_ui_dir`), on Windows too.
+- `cuelight install` (`crates/server/src/install.rs`) adds the app-menu entry
+  and icon under `~/.local/share`, pointing through mise's `latest` folder so
+  `mise up` needs no reinstall, then pipes `packaging/linux/cuelight-setup.sh`
+  (built in with `include_str!`) to `sudo sh -s`. That script adds the udev
+  rule (`/etc/udev/rules.d/70-cuelight-enttec.rules`, tags the ENTTEC's
+  serial port `uaccess` so no `uucp` group is needed) and opens TCP 7700 in
+  ufw (with a "Cuelight" app profile) or firewalld's default zone, noting what
+  it did in `/var/lib/cuelight/firewall`. With the note there it leaves the
+  firewall alone, and the Connect hint says the port is already open
+  (`opened` in `firewall_help`, `crates/server/src/remote.rs`).
+  `cuelight uninstall` undoes both; shows stay. Install refuses while the
+  old `cuelight-git` package (`/usr/lib/Cuelight`) is still installed.
+- The app never opens the firewall itself; only `cuelight install` and the
+  Windows installer do. The Windows NSIS installer adds and removes a netsh
+  rule (`packaging/windows/hooks.nsh`, per-machine install).
+- `cuelight --serve` (`cuelight-app.exe --serve` on Windows) runs with no
+  window. `cargo run -p server` is the same without WebKit.
+- `.github/workflows/packages.yml` builds the Linux tarball and the Windows
+  installer and checks each installs (the Linux check unpacks it in a
+  mise-like `<version>/` + `latest` layout and runs install and uninstall).
+  `release.yml` runs when a release is published on GitHub (tag like
+  `v1.2.0`): it calls packages.yml with the tag as `version`, stamped into the
+  workspace `Cargo.toml`, and attaches `cuelight-linux-x86_64.tar.gz`,
+  `cuelight-windows-x64-setup.exe` and `SHA256SUMS`. Names stay the same in
+  every release so mise and `releases/latest/download/` links work. No macOS
+  build.
+- `mise.toml` pins Node 26 and Rust stable, and has `build`, `install` and
+  `test` tasks.
+- Not yet tried: a real release through mise, a real Windows install, the
+  hint wording on Windows and Mac, the phone remote on a real phone.
 
 Inputs and outputs (modeled on QLC+: code plugins for outputs, profile
 files for controllers):
