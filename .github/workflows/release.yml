@@ -1,0 +1,39 @@
+name: Release
+
+# Publishing a release on GitHub (Releases → Draft a new release, with a new
+# tag like v1.2.0) builds every installer from that tag and attaches them to
+# the release, with a SHA256SUMS file.
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+jobs:
+  packages:
+    uses: ./.github/workflows/packages.yml
+    with:
+      version: ${{ github.event.release.tag_name }}
+
+  attach:
+    name: Attach installers to the release
+    needs: packages
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          path: artifacts
+      - name: Upload
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          mkdir dist
+          find artifacts -type f -exec cp {} dist/ \;
+          cd dist
+          sha256sum * | tee SHA256SUMS
+          gh release upload "$TAG" * --clobber

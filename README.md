@@ -1,248 +1,148 @@
 # Cuelight
 
-A simple, modern lighting app for a small theatre rig, built to run on Linux.
-It drives an ENTTEC DMX USB Pro and has a 2D stage simulator, so shows can be
-built at home without the lights connected.
+A simple lighting app for a small theatre rig. It drives an ENTTEC DMX USB Pro
+and has a stage simulator, so shows can be built at home without the lights.
+The plan is in [docs/PLAN.md](docs/PLAN.md).
 
-The full plan is in [docs/PLAN.md](docs/PLAN.md).
+## Getting started
 
-## What it does (first version)
+Download the installer for your computer from the
+[latest release](https://github.com/jamers99/cuelight/releases/latest):
 
-- **Stage view**: your lights from above, glowing in the color and
-  brightness they are really putting out.
-- **Set up lights**: click lights (or a group), pick a color and brightness.
-- **Cues**: record what's on stage as a cue, with a fade time. Rename,
-  reorder, update or delete cues in the list.
-- **GO**: the space bar (or the big button) plays the next cue. Back goes
-  back. Now and next are shown large. GO is debounced, and holding the
-  space bar down only fires once.
-- **Live**: master fader and a blackout button.
-- **Saving**: autosaves a moment after every change and keeps five backups.
-  Undo and redo (Ctrl+Z, Ctrl+Shift+Z).
-- **Show mode**: hides the editing tools and keeps the screen from locking.
-- **If it crashes**: it comes back at the same cue with no fade, so the stage
-  never drops to dark, and says so at the top of the screen.
-- **Simulator or ENTTEC**: switch with the pill at the top right. It
-  remembers which one you picked.
+| Computer | File | Install |
+| --- | --- | --- |
+| Windows | `Cuelight_*_x64-setup.exe` | Run it. It asks for admin rights so it can let phones through Windows Firewall. |
+| Arch / Omarchy | `cuelight-git-*.pkg.tar.zst` | `sudo pacman -U cuelight-git-*.pkg.tar.zst` |
+| Debian / Ubuntu | `Cuelight_*_amd64.deb` | `sudo apt install ./Cuelight_*_amd64.deb` |
+| Fedora | `Cuelight-*.x86_64.rpm` | `sudo dnf install ./Cuelight-*.x86_64.rpm` |
+| Any Linux | `Cuelight_*_amd64.AppImage` | `chmod +x` it and run it. No firewall or ENTTEC setup, see below. |
 
-## Setting up lights
+Open **Cuelight** from the app menu. The stage starts empty: press **Set up
+lights**, search the fixture library (about 1,700 lights from QLC+) for yours,
+and drag them into place. Then set a look, record it as a cue, and press the
+space bar (or **GO**) to play the next one. Shows autosave, keep five backups,
+and live in `~/.local/share/cuelight/shows/` (File → Open shows folder).
 
-The first time it opens, the stage is empty: press **Set up lights** (or let
-an agent do it). After that, **File → New show…** starts a new cue list with
-the lights from the show that's open; untick the box to start a show for
-another stage with no lights.
+To run the lights, plug in the ENTTEC and switch the pill at the top right from
+Simulator to ENTTEC. Close QLC+ first: it holds the box while it's open.
 
-The **Fixtures** tab lists every light with its DMX channels. Search QLC+'s
-fixture library (about 1,700 lights) by maker or model, pick a mode, say how
-many, and add them. The app picks free channels, or you can give a start
-channel. It refuses lights that overlap or run past channel 512. Drag lights on
-the stage to place them, and give them a group so they can be picked together.
-Drag the + on each beam to aim where its light lands on the stage; double-click
-it, or press **Put it back**, for the default.
+Before a show, turn on **Show mode**. It hides the editing tools and keeps the
+screen from locking. If the app crashes it comes back at the same cue, so the
+stage never drops to dark.
+
+The installers open TCP 7700 in the firewall for phones and let whoever is
+signed in use the ENTTEC. The AppImage can't, so there open the port yourself
+and join the `uucp` group (`dialout` on Debian).
 
 ## Phones and tablets
 
-The laptop stays plugged into the ENTTEC. Press **Connect** at the top right
-and turn on **Phones and tablets**. Scan the QR code on the same Wi-Fi, or open
-the address shown and type the 6-digit code. Joined devices can run cues, set
-lights and use blackout, but only the laptop can switch the output or change the
-agent and remote settings. Turn it off, or press **Forget them**, to send everyone away.
-
-By default the app listens on this computer's Wi-Fi and wired addresses. Use
-`--lan IP` (more than once if needed) to pick the address yourself.
+Press **Connect** and turn on **Phones and tablets**. On the same Wi-Fi, scan
+the QR code or open the address and type the 6-digit code. Phones can run cues,
+set lights and black out; only the laptop can switch the output or change
+settings. **Forget them** sends everyone away. On Windows, Wi-Fi marked Public
+still blocks phones.
 
 ## Controllers (APC mini mk2)
 
-Plug an Akai APC mini mk2 into the laptop and the app finds it within a couple
-of seconds (Connect shows it). Unplug it any time. Its layout comes from a
-profile file, `crates/controllers/profiles/apc-mini-mk2.json`:
+Plug in an Akai APC mini mk2 and Connect shows it within a couple of seconds.
+The top six rows of pads are cues 1 to 48, row 7 is colors for the lights
+picked with the buttons above the faders, and the bottom row is Back, Clear
+live, Blackout and GO. Faders 1 to 8 are lights 1 to 8, fader 9 is master. A
+fader only takes over once it reaches the level it controls.
 
-- **Top 6 rows of pads:** cues 1 to 48. Green is the live cue, bright white is
-  next. Right-hand buttons 1 and 2 show the previous and next 48 cues.
-- **Row 7:** colors for the lights picked with the buttons above the faders.
-  A button picks just that light, like clicking it on the stage. Hold Shift
-  to add lights or drop one, like Shift-click. Press the only picked light
-  again to unpick it.
-- **Bottom row:** Back, Back, Clear live, blank, Blackout, GO, GO, GO.
-- **Faders 1 to 8:** lights 1 to 8, as live changes. **Fader 9:** master.
-
-A fader only takes over once it reaches the level it controls, so touching one
-never makes a light jump. Use `--no-controller` to leave it alone. On Linux
-the app needs ALSA (`alsa-lib` on Arch), which the packages pull in.
-
-### Another controller, or a different layout
-
-Copy the APC mini mk2 profile into the `controllers` folder in the app's data
-folder (`~/.local/share/cuelight/controllers/` on Linux) and change it.
-A file with the same `name` replaces the bundled one, and a new name adds
-another controller. The app reads the folder when it starts, and Connect lists
-any file it couldn't read.
-
-A profile says how to find the controller's MIDI port (`ports`), what its
-pads, buttons and faders are (`controls`: a note or `cc`, where it sits, and
-an `action`), and how to light them (`feedback`). Actions: `go`, `back`,
-`clear_live`, `blackout`, `shift`, `previous_page`, `next_page`, `master`,
-`{"cue": n}`, `{"color": "#ff0000"}`, `{"pick_light": n}` and
-`{"light_level": n}`. It's the same idea as QLC+'s `.qxi` input profiles,
-except ours also say what each control does, so there's nothing to set up
-after plugging it in.
-
-### Try it without the controller
-
-`crates/controller-sim` is a separate little program that draws the
-controller on screen and opens MIDI ports named after it, so the app finds it
-like the real one (Linux and macOS):
-
-```sh
-cargo run -p server            # the app, in one terminal
-cargo run -p controller-sim    # then open http://127.0.0.1:7710/
-```
-
-`--profile my-controller.json` draws another profile, and `--lan` lets a
-tablet open it. Windows can't do this, because programs there can't open their
-own MIDI ports.
+The layout is a profile file
+([`apc-mini-mk2.json`](crates/controllers/profiles/apc-mini-mk2.json)). Copy it
+into `~/.local/share/cuelight/controllers/` and edit it to change the layout or
+add another controller; a file with the same `name` replaces the bundled one.
 
 ## AI agents
 
-Agents are for setup, like "make a show for a Christmas event with these
-lights". In **Connect**, turn on **AI agents** and copy the command. On the
-same laptop:
+Agents are for setup ("make a Christmas show with these lights"). In
+**Connect**, turn on **AI agents** and copy the command it shows, for example:
 
 ```sh
 claude mcp add --transport http cuelight http://127.0.0.1:7700/mcp --header "Authorization: Bearer TOKEN"
 ```
 
-The agent can read the show, add and place lights, set lights, and record or
-edit cues. In show mode it can only read. While an agent is changing things a
-banner shows at the top with a **Stop agents** button, and every change can be
-undone. The endpoint only answers on 127.0.0.1, and **New token** cuts off
-anything that had the old one.
+Agents can add lights and record cues, only read in show mode, and every
+change can be undone. **Stop agents** and **New token** cut them off.
 
-## Run it
+## Command-line options
 
-You need Rust and Node 22.
-
-```sh
-cd ui && npm install && npm run build && cd ..
-
-# In a browser: open the address it prints (http://127.0.0.1:7700/)
-cargo run -p server
-
-# Or in its own window (needs WebKitGTK; on Arch: sudo pacman -S webkit2gtk-4.1)
-cargo run -p app
-```
-
-Shows are kept in `~/.local/share/cuelight/shows/`.
-
-Options for `cargo run -p server --`: `--enttec` or `--sim` to pick the output,
+`cuelight` runs with no window (open http://127.0.0.1:7700/ in a browser);
+`cuelight-app` opens the window. On Windows, `cuelight-app.exe --serve` runs
+with no window. With no window it takes `--enttec` or `--sim`,
 `--enttec-port /dev/ttyUSB0`, `--port`, `--show PATH`, `--data-dir DIR`,
-`--lan IP`, `--ui DIR`, `--dev`, `--no-controller`.
+`--lan IP` and `--no-controller` (`cargo run -p server --` takes the same).
 
 If the window is blank on an NVIDIA laptop, start it with
 `WEBKIT_DISABLE_DMABUF_RENDERER=1`.
 
-## Install it
+## Development
 
-The **Packages** workflow on GitHub builds installers. Open the latest run under
-Actions and download the one you need:
+You need Rust and Node 22. The window app also needs WebKitGTK
+(`sudo pacman -S webkit2gtk-4.1` on Arch).
 
-- **Arch / Omarchy:** `arch-package`, then `sudo pacman -U cuelight-git-*.pkg.tar.zst`.
-  Or build it yourself: `cd packaging/arch && makepkg -si`.
-- **Debian / Ubuntu:** `linux-packages`, then `sudo apt install ./Cuelight_*.deb`.
-  Fedora gets the `.rpm` from the same download.
-- **AppImage:** runs anywhere, but doesn't install the firewall profile below.
-- **Windows:** `windows-installer`. It asks for admin rights so it can let
-  phones in through Windows Firewall (TCP 7700, private networks only). Wi-Fi
-  marked Public still blocks phones.
+### Run it from the checkout
 
-The packages give you two commands: `cuelight-app` opens the window, and
-`cuelight` runs with no window (same options as `cargo run -p server --`).
-On Windows, run `cuelight-app.exe --serve` from the install folder for no window.
-
-### Letting phones in (Linux)
-
-The Linux packages ship a firewall profile but don't turn it on. Once:
+Quickest for trying changes. Nothing is installed, so the ENTTEC needs you in
+the `uucp` group and phones need the port opened by hand.
 
 ```sh
-sudo ufw allow Cuelight                   # ufw (Omarchy)
-sudo firewall-cmd --permanent --add-service=cuelight && sudo firewall-cmd --reload   # firewalld (Fedora)
+cd ui && npm ci && npm run build && cd ..
+cargo run -p server            # in a browser at http://127.0.0.1:7700/
+cargo run -p app               # or in its own window
 ```
 
-Keep the port at 7700, since the profile and the Windows rule only open 7700.
+For hot reload of the screens, run `cargo run -p server -- --dev` and
+`npm run dev` in `ui`.
 
-To build an installer here: `cd crates/app && npx @tauri-apps/cli@2 build`.
+### Install it from the checkout
 
-## At church with the ENTTEC
+Builds this checkout (uncommitted changes included) into the same package a
+release installs, udev rule and firewall step included. Best for trying a build
+on the real box.
 
 ```sh
-# Close QLC+ first. It takes the box over while it's open; after closing it,
-# unplug the box and plug it back in.
-cargo run -p dmx-test -- --list
-cargo run -p dmx-test                      # channel 1 to full for 5 s
-cargo run -p dmx-test -- --channel 11 --level 128 --seconds 10
+scripts/install-local.sh               # Arch: build, package, sudo pacman -U
+scripts/install-local.sh --build-only  # just the package, into target/
 ```
 
-`dmx-test` exits with 2 if no box is found, 3 if it's busy or taken by another
-program, 4 if permissions block it, and 5 if the box disappears mid-test.
+Elsewhere, build the screens as above, then
+`cd crates/app && npx @tauri-apps/cli@2 build` and install the file it puts in
+`target/release/bundle/`.
 
-The installed packages (Arch, .deb, .rpm) add
-`/usr/lib/udev/rules.d/70-cuelight-enttec.rules`, which lets whoever is signed
-in at the laptop use the box, so there's no group to join. The AppImage can't
-install it.
-
-To try a local build with the box on Arch, install it the way a release is
-installed, rule included (uncommitted changes and all):
+### Tests
 
 ```sh
-scripts/install-local.sh               # build, package, sudo pacman -U
-scripts/install-local.sh --build-only  # just build the package into target/
+cargo fmt --all && cargo clippy --all-targets && cargo test
+cd ui && npm run check && npm test
+npm run e2e                    # Playwright, after npm run build
 ```
 
-Over SSH the rule doesn't apply (it's for the person at the screen); add
-yourself to `uucp` (`dialout` on Debian) for that.
+`cargo test` skips the window app (`crates/app`), so it runs without WebKitGTK.
+`cargo run -p dmx-test -- --list` checks the ENTTEC on its own, and
+`cargo run -p controller-sim` draws an on-screen APC mini at
+http://127.0.0.1:7710/ that the app picks up like the real one.
 
-Then run the app and switch the pill at the top right to ENTTEC.
+### Releasing
 
-The EVE F-50Z fixture file (`crates/engine/fixtures/Chauvet-EVE-F-50Z.qxf`)
-was written from the manual and hasn't been checked on the real light yet.
+On GitHub, draft a new release with a new tag like `v1.2.0` and publish it. The
+**Release** workflow builds every installer from that tag, stamped with its
+version, and attaches them to the release. The **Packages** workflow builds the
+same installers (as run artifacts) when the packaging changes, or by hand.
 
-## Develop
+### Layout
 
-```sh
-cargo test                       # engine, server (no hardware or WebKit needed)
-cargo clippy --all-targets
-cargo fmt --all
-
-cd ui
-npm run dev                      # screens with hot reload; run `cargo run -p server -- --dev` too
-npm run check && npm test        # types and unit tests
-npm run e2e                      # Playwright, Chromium and WebKit (after npm run build)
-```
-
-`cargo test` skips the window app (`crates/app`). Build it with
-`cargo build -p app`; that needs the WebKitGTK development libraries.
-
-## Layout
-
-- `crates/dmx-output`: the outputs, each a plug-in behind one trait
-  (`outputs.rs`: the simulator and the ENTTEC), the ENTTEC Pro message,
-  finding the box, and a sender thread that resends about 40 times a second
-  and reconnects after an unplug.
-- `crates/controllers`: MIDI controllers. Profile files in `profiles/`, the
-  code that turns presses into show commands and the show into pad lights,
-  and the MIDI glue that finds and runs a plugged-in controller.
-- `crates/controller-sim`: the on-screen controller, a separate program.
-- `crates/dmx-test`: a small command that turns one channel up.
-- `crates/engine`: fixtures (QLC+ `.qxf` files and the bundled library), the
-  patch, the show, scenes, cues, fades, master, blackout, undo. No IO, no
-  clock: time is passed in.
-- `crates/server`: runs the engine at 40 Hz, sends to the output, serves the
-  screens and a WebSocket, the agents' MCP endpoint at `/mcp`, the phone join
-  page and QR code, autosaves and handles crash resume.
-- `crates/app`: the Tauri window. It runs the server inside the app.
-- `ui`: the Svelte 5 screens. Under 700 px wide it shows the phone layout.
-- `scripts/update-fixtures.sh`: refreshes the bundled fixture library from
-  QLC+.
+- `crates/engine`: fixtures, the show, scenes, cues, fades, undo. No IO.
+- `crates/server`: runs the engine, the output, the screens' WebSocket, the
+  phone join page and the agents' MCP endpoint.
+- `crates/dmx-output`: outputs (simulator, ENTTEC) as plug-ins.
+- `crates/controllers`: MIDI controller profiles and the code that runs them.
+- `crates/app`: the Tauri window, which runs the server inside it.
+- `crates/controller-sim`, `crates/dmx-test`: the tools above.
+- `ui`: the Svelte 5 screens.
+- `packaging`: what the installers ship.
 
 ## Credits
 
