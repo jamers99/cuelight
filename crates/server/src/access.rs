@@ -77,6 +77,9 @@ pub struct Access {
     /// A request came in on a network listener since the remote was turned on.
     /// If it stays false, a firewall is the usual reason.
     pub reached: bool,
+
+    /// Named colors saved on this computer, for every show.
+    pub colors: Vec<crate::colors::SavedColor>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -135,6 +138,7 @@ impl Access {
             remote_on: flag("remote_on"),
             join_code: random_code(),
             devices,
+            colors: crate::colors::load(settings),
             ..Access::default()
         }
     }

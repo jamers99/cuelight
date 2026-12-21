@@ -9,10 +9,10 @@
     KELVIN_MIN,
     SWATCHES,
     css,
-    fromHex,
     fromHueStrength,
     fromKelvin,
     gradient,
+    parseHex,
     sameColor,
     toHex,
     toHueStrength,
@@ -30,6 +30,16 @@
 
   type Mode = 'warmth' | 'color' | 'mix';
   let mode = $state<Mode>('warmth');
+  const MODES: [Mode, string][] = [
+    ['warmth', 'Warm / cool'],
+    ['color', 'Color'],
+    ['mix', 'R G B'],
+  ];
+  const CHANNELS = [
+    ['r', 'Red'],
+    ['g', 'Green'],
+    ['b', 'Blue'],
+  ] as const;
 
   // Slider positions are kept here so hue doesn't jump when strength hits 0
   // and warmth stays put when the color isn't a white.
@@ -42,16 +52,21 @@
   let pickedAt = 0;
   const SETTLE_MS = 800;
 
+  /** Show this color and move the sliders to it. */
+  function sync(c: Rgb) {
+    shown = c;
+    const hs = toHueStrength(c);
+    if (hs.strength > 0.01) hue = hs.hue;
+    strength = hs.strength;
+    const k = toKelvin(c);
+    if (k !== null) kelvin = k;
+  }
+
   // Follow the stage when the color changes from somewhere else.
   $effect(() => {
     if (!color || sameColor(color, shown)) return;
     if (performance.now() - pickedAt < SETTLE_MS) return;
-    shown = color;
-    const hs = toHueStrength(color);
-    if (hs.strength > 0.01) hue = hs.hue;
-    strength = hs.strength;
-    const k = toKelvin(color);
-    if (k !== null) kelvin = k;
+    sync(color);
   });
 
   // Send at most once a frame while dragging.
@@ -83,12 +98,7 @@
     pick({ ...shown, [ch]: v });
   }
   function choose(c: Rgb) {
-    shown = c;
-    const hs = toHueStrength(c);
-    if (hs.strength > 0.01) hue = hs.hue;
-    strength = hs.strength;
-    const k = toKelvin(c);
-    if (k !== null) kelvin = k;
+    sync(c);
     pick(c);
   }
 
@@ -107,17 +117,16 @@
   }
 
   async function deleteColor(name: string) {
-    if (await dialogs.confirm(`Delete "${name}"?`, { ok: 'Delete', danger: true }))
-      conn.send({ type: 'delete_color', name });
+    if (!(await dialogs.confirm(`Delete "${name}"?`, { ok: 'Delete', danger: true }))) return;
+    conn.send({ type: 'delete_color', name });
+    // With none left there is nothing to edit, and Done would be hidden.
+    if (saved.length <= 1) editing = false;
   }
 
-  let hexText = $state('');
-  $effect(() => {
-    hexText = toHex(shown);
-  });
-  function typedHex() {
-    if (/^#?[0-9a-f]{6}$/i.test(hexText.trim())) choose(fromHex(hexText));
-    else hexText = toHex(shown);
+  function typedHex(input: HTMLInputElement) {
+    const c = parseHex(input.value);
+    if (c) choose(c);
+    else input.value = toHex(shown);
   }
 
   const warmTrack = gradient([1500, 2200, 3000, 4000, 5000, 6500, 8000].map(fromKelvin));
@@ -146,14 +155,14 @@
       class="hex mono"
       aria-label="Color code"
       {disabled}
-      bind:value={hexText}
-      onchange={typedHex}
+      value={toHex(shown)}
+      onchange={(e) => typedHex(e.currentTarget)}
       onkeydown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
     />
     <div class="modes" role="tablist">
-      <button role="tab" aria-selected={mode === 'warmth'} class:on={mode === 'warmth'} onclick={() => (mode = 'warmth')} tabindex="-1">Warm / cool</button>
-      <button role="tab" aria-selected={mode === 'color'} class:on={mode === 'color'} onclick={() => (mode = 'color')} tabindex="-1">Color</button>
-      <button role="tab" aria-selected={mode === 'mix'} class:on={mode === 'mix'} onclick={() => (mode = 'mix')} tabindex="-1">R G B</button>
+      {#each MODES as [m, label]}
+        <button role="tab" aria-selected={mode === m} class:on={mode === m} onclick={() => (mode = m)} tabindex="-1">{label}</button>
+      {/each}
     </div>
   </div>
 
@@ -185,9 +194,9 @@
       onchange={setStrength}
     />
   {:else}
-    <Slider label="Red" value={shown.r} min={0} max={255} nudge={5} track={channelTrack('r')} readout={String(shown.r)} {disabled} onchange={(v) => setChannel('r', v)} />
-    <Slider label="Green" value={shown.g} min={0} max={255} nudge={5} track={channelTrack('g')} readout={String(shown.g)} {disabled} onchange={(v) => setChannel('g', v)} />
-    <Slider label="Blue" value={shown.b} min={0} max={255} nudge={5} track={channelTrack('b')} readout={String(shown.b)} {disabled} onchange={(v) => setChannel('b', v)} />
+    {#each CHANNELS as [ch, label]}
+      <Slider {label} value={shown[ch]} min={0} max={255} nudge={5} track={channelTrack(ch)} readout={String(shown[ch])} {disabled} onchange={(v) => setChannel(ch, v)} />
+    {/each}
   {/if}
 
   <div class="saved">

@@ -18,10 +18,16 @@ export function toHex({ r, g, b }: Rgb): string {
   return '#' + [r, g, b].map((v) => v.toString(16).padStart(2, '0')).join('');
 }
 
-export function fromHex(hex: string): Rgb {
+/** A `#rrggbb` color, or null if the text isn't one. */
+export function parseHex(hex: string): Rgb | null {
   const m = /^#?([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(hex.trim());
-  if (!m) return { r: 255, g: 255, b: 255 };
+  if (!m) return null;
   return { r: parseInt(m[1], 16), g: parseInt(m[2], 16), b: parseInt(m[3], 16) };
+}
+
+/** Like parseHex, but white when the text isn't a color. */
+export function fromHex(hex: string): Rgb {
+  return parseHex(hex) ?? { r: 255, g: 255, b: 255 };
 }
 
 export function css({ r, g, b }: Rgb, alpha = 1): string {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { fromHex, fromHueStrength, fromKelvin, toHex, toHueStrength, toKelvin } from './color';
+import { fromHex, fromHueStrength, fromKelvin, parseHex, toHex, toHueStrength, toKelvin } from './color';
 
 describe('color', () => {
   it('round trips hex', () => {
@@ -8,6 +8,10 @@ describe('color', () => {
   });
   it('falls back to white on junk', () => {
     expect(fromHex('nope')).toEqual({ r: 255, g: 255, b: 255 });
+  });
+  it('says when text is not a color', () => {
+    expect(parseHex(' FF8000 ')).toEqual({ r: 255, g: 128, b: 0 });
+    expect(parseHex('#ff80')).toBeNull();
   });
   it('mixes from hue and strength', () => {
     expect(fromHueStrength(0, 1)).toEqual({ r: 255, g: 0, b: 0 });

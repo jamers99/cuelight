@@ -487,11 +487,7 @@ fn dark_note(app: &App, index: usize) -> &'static str {
 
 /// A color saved on this computer with this name (any case).
 fn saved_color(app: &App, text: &str) -> Option<Rgb> {
-    let t = text.trim().to_lowercase();
-    app.colors()
-        .iter()
-        .find(|c| c.name.to_lowercase() == t)
-        .map(|c| c.color)
+    crate::colors::find(&app.access().colors, text).map(|c| c.color)
 }
 
 /// Read a color: `#rrggbb`, `#rgb` or a common lighting name.
@@ -878,7 +874,7 @@ fn get_show(app: &App) -> String {
         "show_mode": inner.inhibitor.is_some(),
         "lights": lights,
         "groups": groups,
-        "saved_colors": app.colors().iter().map(|c| json!({ "name": c.name, "color": hex(c.color) })).collect::<Vec<_>>(),
+        "saved_colors": app.access().colors.iter().map(|c| json!({ "name": c.name, "color": hex(c.color) })).collect::<Vec<_>>(),
         "cues": cues,
         "current_cue": state.current.map(|i| i + 1),
         "default_fade": show.settings.default_fade,

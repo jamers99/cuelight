@@ -178,8 +178,6 @@ pub(crate) struct App {
     pub profile_problems: Vec<String>,
     /// Set when the server stops, so background threads finish.
     pub closed: AtomicBool,
-    /// Named colors saved on this computer (kept in the settings).
-    pub colors: Mutex<Vec<colors::SavedColor>>,
 }
 
 impl App {
@@ -192,18 +190,14 @@ impl App {
         self.inner.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    pub fn colors(&self) -> MutexGuard<'_, Vec<colors::SavedColor>> {
-        self.colors.lock().unwrap_or_else(|e| e.into_inner())
-    }
-
     /// Change the saved colors and write them to the settings.
     pub(crate) fn edit_colors(
         &self,
         f: impl FnOnce(&mut Vec<colors::SavedColor>) -> Result<(), String>,
     ) -> Result<(), String> {
-        let mut list = self.colors();
-        f(&mut list)?;
-        self.remember("colors", serde_json::json!(*list));
+        let mut access = self.access();
+        f(&mut access.colors)?;
+        self.remember("colors", serde_json::json!(access.colors));
         Ok(())
     }
 
@@ -283,7 +277,7 @@ impl App {
             controller: connected.as_ref().map(|p| p.name.clone()),
             controllers: self.profiles.iter().map(|p| p.name.clone()).collect(),
             controller_problems: self.profile_problems.clone(),
-            colors: self.colors().clone(),
+            colors: access.colors.clone(),
         }
     }
 
@@ -496,7 +490,6 @@ pub async fn start(config: Config) -> std::io::Result<Running> {
         profiles,
         profile_problems,
         closed: AtomicBool::new(false),
-        colors: Mutex::new(Vec::new()),
     };
     {
         let saved = dirs_probe.read_settings();
@@ -505,7 +498,6 @@ pub async fn start(config: Config) -> std::io::Result<Running> {
             dirs_probe.remember("agent_token", loaded.agent_token.clone().into());
         }
         *dirs_probe.access() = loaded;
-        *dirs_probe.colors() = colors::load(&saved);
     }
     let app_dirs = AppDirs {
         resume: dirs_probe.resume_path(),

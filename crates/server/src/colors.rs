@@ -29,7 +29,12 @@ pub fn load(settings: &serde_json::Map<String, serde_json::Value>) -> Vec<SavedC
 }
 
 fn same_name(a: &str, b: &str) -> bool {
-    a.to_lowercase() == b.to_lowercase()
+    a.trim().to_lowercase() == b.trim().to_lowercase()
+}
+
+/// The color with this name (any case), if there is one.
+pub fn find<'a>(colors: &'a [SavedColor], name: &str) -> Option<&'a SavedColor> {
+    colors.iter().find(|c| same_name(&c.name, name))
 }
 
 /// Add a color, or change the one with the same name (any case).
@@ -60,7 +65,7 @@ pub fn save(colors: &mut Vec<SavedColor>, name: &str, color: Rgb) -> Result<(), 
 
 /// Drop the color with this name, if there is one.
 pub fn delete(colors: &mut Vec<SavedColor>, name: &str) {
-    colors.retain(|c| !same_name(&c.name, name.trim()));
+    colors.retain(|c| !same_name(&c.name, name));
 }
 
 #[cfg(test)]
