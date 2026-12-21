@@ -31,6 +31,7 @@
       "deb": {
         "files": {
           "/usr/bin/cuelight": "../../packaging/linux/cuelight",
+          "/usr/lib/udev/rules.d/70-cuelight-enttec.rules": "../../packaging/linux/70-cuelight-enttec.rules",
           "/etc/ufw/applications.d/cuelight": "../../packaging/linux/ufw-cuelight",
           "/usr/lib/firewalld/services/cuelight.xml": "../../packaging/linux/firewalld-cuelight.xml"
         },
@@ -41,6 +42,7 @@
       "rpm": {
         "files": {
           "/usr/bin/cuelight": "../../packaging/linux/cuelight",
+          "/usr/lib/udev/rules.d/70-cuelight-enttec.rules": "../../packaging/linux/70-cuelight-enttec.rules",
           "/etc/ufw/applications.d/cuelight": "../../packaging/linux/ufw-cuelight",
           "/usr/lib/firewalld/services/cuelight.xml": "../../packaging/linux/firewalld-cuelight.xml"
         },

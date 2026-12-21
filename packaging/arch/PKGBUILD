@@ -3,7 +3,8 @@
 #   cd packaging/arch && makepkg -si
 #
 # Installs the window app (cuelight-app), the no-window command
-# (cuelight), and firewall profiles for ufw and firewalld. The profiles
+# (cuelight), a udev rule that lets whoever is signed in use the ENTTEC
+# without joining the uucp group, and firewall profiles for ufw and firewalld. The profiles
 # are not turned on; to let phones in, run `sudo ufw allow Cuelight` (ufw) or
 # `sudo firewall-cmd --permanent --add-service=cuelight && sudo firewall-cmd --reload`.
 
@@ -50,6 +51,7 @@ package() {
   install -Dm755 packaging/linux/cuelight "$pkgdir/usr/bin/cuelight"
   install -d "$pkgdir/usr/lib/Cuelight"
   cp -r ui/dist "$pkgdir/usr/lib/Cuelight/ui"
+  install -Dm644 packaging/linux/70-cuelight-enttec.rules "$pkgdir/usr/lib/udev/rules.d/70-cuelight-enttec.rules"
   install -Dm644 packaging/linux/ufw-cuelight "$pkgdir/etc/ufw/applications.d/cuelight"
   install -Dm644 packaging/linux/firewalld-cuelight.xml "$pkgdir/usr/lib/firewalld/services/cuelight.xml"
   install -Dm644 packaging/linux/cuelight.desktop "$pkgdir/usr/share/applications/cuelight.desktop"

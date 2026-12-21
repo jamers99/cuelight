@@ -37,7 +37,8 @@ jobs:
           deb=$(ls target/release/bundle/deb/*.deb)
           dpkg-deb -c "$deb" | tee contents.txt
           for f in usr/bin/cuelight usr/bin/cuelight-app usr/lib/Cuelight/ui/index.html \
-                   etc/ufw/applications.d/cuelight usr/lib/firewalld/services/cuelight.xml; do
+                   etc/ufw/applications.d/cuelight usr/lib/firewalld/services/cuelight.xml \
+                   usr/lib/udev/rules.d/70-cuelight-enttec.rules; do
             grep -qE " (\./)?$f$" contents.txt || { echo "missing $f"; exit 1; }
           done
           sudo dpkg -i "$deb"
@@ -108,6 +109,7 @@ jobs:
           pacman -Qlp /tmp/pkg/*.pkg.tar.zst | tee files.txt
           grep -q '/usr/lib/Cuelight/ui/index.html' files.txt
           grep -q '/etc/ufw/applications.d/cuelight' files.txt
+          grep -q '/usr/lib/udev/rules.d/70-cuelight-enttec.rules' files.txt
       - uses: actions/upload-artifact@v4
         with:
           name: arch-package

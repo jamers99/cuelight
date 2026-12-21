@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 
 use dmx_output::enttec::write_frame;
 use dmx_output::port::BY_ID_DIR;
-use dmx_output::{find_enttec, open_enttec, OpenError, UNIVERSE_SIZE};
+use dmx_output::{enttec_plugged_in, find_enttec, open_enttec, OpenError, UNIVERSE_SIZE};
 
 const HELP: &str = "\
 dmx-test: turn one DMX channel up through the ENTTEC DMX USB Pro.
@@ -91,7 +91,7 @@ fn parse_args() -> Result<Args, String> {
 fn exit_code(e: &OpenError) -> u8 {
     match e {
         OpenError::Missing { .. } => 2,
-        OpenError::Busy { .. } => 3,
+        OpenError::Busy { .. } | OpenError::Taken => 3,
         OpenError::Permission { .. } => 4,
         OpenError::Other { .. } => 1,
     }
@@ -109,6 +109,10 @@ fn main() -> ExitCode {
     if args.list {
         let found = find_enttec();
         if found.is_empty() {
+            if enttec_plugged_in() {
+                println!("{}", OpenError::Taken);
+                return ExitCode::from(3);
+            }
             println!("No ENTTEC found in {BY_ID_DIR}.");
             return ExitCode::from(2);
         }

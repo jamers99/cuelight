@@ -170,17 +170,31 @@ To build an installer here: `cd crates/app && npx @tauri-apps/cli@2 build`.
 ## At church with the ENTTEC
 
 ```sh
-# Once: let your user open serial ports (Arch). Then log out and back in.
-sudo usermod -aG uucp $USER
-
-# Close QLC+ first. It holds the box while it's open.
+# Close QLC+ first. It takes the box over while it's open; after closing it,
+# unplug the box and plug it back in.
 cargo run -p dmx-test -- --list
 cargo run -p dmx-test                      # channel 1 to full for 5 s
 cargo run -p dmx-test -- --channel 11 --level 128 --seconds 10
 ```
 
-`dmx-test` exits with 2 if no box is found, 3 if it's busy, 4 if permissions
-block it, and 5 if the box disappears mid-test.
+`dmx-test` exits with 2 if no box is found, 3 if it's busy or taken by another
+program, 4 if permissions block it, and 5 if the box disappears mid-test.
+
+The installed packages (Arch, .deb, .rpm) add
+`/usr/lib/udev/rules.d/70-cuelight-enttec.rules`, which lets whoever is signed
+in at the laptop use the box, so there's no group to join. The AppImage can't
+install it.
+
+To try a local build with the box on Arch, install it the way a release is
+installed, rule included (uncommitted changes and all):
+
+```sh
+scripts/install-local.sh               # build, package, sudo pacman -U
+scripts/install-local.sh --build-only  # just build the package into target/
+```
+
+Over SSH the rule doesn't apply (it's for the person at the screen); add
+yourself to `uucp` (`dialout` on Debian) for that.
 
 Then run the app and switch the pill at the top right to ENTTEC.
 

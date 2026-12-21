@@ -15,6 +15,9 @@ use serialport::{ClearBuffer, DataBits, FlowControl, Parity, SerialPort, StopBit
 /// Where udev puts stable names for USB serial devices.
 pub const BY_ID_DIR: &str = "/dev/serial/by-id";
 
+/// Where Linux lists every USB device, whether or not a driver has it.
+pub const USB_DEVICES_DIR: &str = "/sys/bus/usb/devices";
+
 /// Finds ENTTEC boxes by their stable `/dev/serial/by-id/...` name.
 ///
 /// Use these names rather than `/dev/ttyUSB0`, which can change after a replug.
@@ -41,13 +44,43 @@ fn looks_like_enttec(name: &str) -> bool {
     n.contains("ENTTEC") || n.contains("DMX_USB_PRO")
 }
 
+/// Whether an ENTTEC is plugged in at all, serial port or not.
+///
+/// QLC+ (through libftdi) unhooks Linux's serial driver while it has the box,
+/// so the box drops out of [`BY_ID_DIR`] but stays in [`USB_DEVICES_DIR`]. That
+/// lets us say "something else has it" instead of "not found".
+pub fn enttec_plugged_in() -> bool {
+    enttec_plugged_in_at(Path::new(USB_DEVICES_DIR))
+}
+
+/// Same as [`enttec_plugged_in`], but looks in a given folder (for tests).
+pub fn enttec_plugged_in_at(dir: &Path) -> bool {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return false;
+    };
+    let read = |dev: &Path, name: &str| {
+        std::fs::read_to_string(dev.join(name))
+            .map(|s| s.trim().to_ascii_uppercase())
+            .unwrap_or_default()
+    };
+    entries.filter_map(|e| e.ok()).any(|e| {
+        let dev = e.path();
+        read(&dev, "idVendor") == "0403"
+            && (read(&dev, "manufacturer").contains("ENTTEC")
+                || read(&dev, "product").contains("DMX USB PRO"))
+    })
+}
+
 /// Why the box couldn't be opened, in terms a person can act on.
 #[derive(Debug)]
 pub enum OpenError {
     /// No ENTTEC was found, or the path doesn't exist.
     Missing { path: Option<PathBuf> },
-    /// Something else has the port open, usually QLC+.
+    /// Another program has the port open.
     Busy { path: PathBuf },
+    /// The box is plugged in, but another program unhooked its serial port
+    /// (libftdi programs such as QLC+ do this while they have it).
+    Taken,
     /// The user isn't allowed to open serial ports yet.
     Permission { path: PathBuf },
     /// Anything else, with the system's own message.
@@ -68,14 +101,20 @@ impl fmt::Display for OpenError {
             ),
             OpenError::Busy { path } => write!(
                 f,
-                "{} is busy. Close QLC+ (or anything else using the box) and try again. \
-                 If nothing else is open, ModemManager or brltty may have grabbed it.",
+                "{} is busy: another program is using it. Close that program and try again.",
                 path.display()
+            ),
+            OpenError::Taken => write!(
+                f,
+                "The ENTTEC is plugged in, but another program is using it. \
+                 Close that program, then unplug the box and plug it back in."
             ),
             OpenError::Permission { path } => write!(
                 f,
-                "Not allowed to open {}. On Arch, run `sudo usermod -aG uucp $USER` \
-                 (on Debian or Ubuntu the group is `dialout`), then log out and back in.",
+                "Not allowed to open {}. Cuelight's install adds a rule that lets you use the box; \
+                 if it was just installed, unplug the box and plug it back in. \
+                 If this is a remote login, add yourself to the `uucp` group \
+                 (`dialout` on Debian or Ubuntu) instead.",
                 path.display()
             ),
             OpenError::Other { path, message } => {
@@ -108,10 +147,11 @@ impl OpenError {
 pub fn open_enttec(path: Option<&Path>) -> Result<(PathBuf, Box<dyn SerialPort>), OpenError> {
     let path = match path {
         Some(p) => p.to_path_buf(),
-        None => find_enttec()
-            .into_iter()
-            .next()
-            .ok_or(OpenError::Missing { path: None })?,
+        None => match find_enttec().into_iter().next() {
+            Some(p) => p,
+            None if enttec_plugged_in() => return Err(OpenError::Taken),
+            None => return Err(OpenError::Missing { path: None }),
+        },
     };
 
     let path_str = path.to_string_lossy().into_owned();
@@ -154,6 +194,46 @@ mod tests {
         std::fs::remove_dir_all(&dir).unwrap();
         assert_eq!(found.len(), 1);
         assert!(found[0].ends_with("usb-ENTTEC_DMX_USB_PRO_EN1-if00-port0"));
+    }
+
+    fn fake_usb_device(root: &Path, name: &str, files: &[(&str, &str)]) {
+        let dev = root.join(name);
+        std::fs::create_dir_all(&dev).unwrap();
+        for (file, text) in files {
+            std::fs::write(dev.join(file), format!("{text}\n")).unwrap();
+        }
+    }
+
+    #[test]
+    fn sees_an_enttec_with_no_serial_port() {
+        let root = std::env::temp_dir().join(format!("dmx-usb-{}", std::process::id()));
+        fake_usb_device(&root, "usb3", &[("idVendor", "1d6b")]);
+        fake_usb_device(
+            &root,
+            "3-1",
+            &[("idVendor", "0403"), ("product", "FT232R USB UART")],
+        );
+        assert!(
+            !enttec_plugged_in_at(&root),
+            "a plain FTDI cable isn't an ENTTEC"
+        );
+
+        fake_usb_device(
+            &root,
+            "3-2",
+            &[
+                ("idVendor", "0403"),
+                ("manufacturer", "ENTTEC"),
+                ("product", "DMX USB PRO"),
+            ],
+        );
+        assert!(enttec_plugged_in_at(&root));
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn missing_usb_folder_sees_nothing() {
+        assert!(!enttec_plugged_in_at(Path::new("/definitely/not/here")));
     }
 
     #[test]

@@ -35,7 +35,7 @@ QLC+ sends this 44 times a second (`DEFAULT_OUTPUT_FREQUENCY` in `dmxusbwidget.h
 
 **Simpler route for your app:** Linux already shows the ENTTEC as a serial port through its built-in FTDI driver. The Rust `serialport` crate can open it and write the message, with no libftdi. OLA, another open-source lighting tool, drives the Pro this way, and the baud rate doesn't seem to matter (OLA uses 115,200, QLC+ 250,000). I haven't tested it on your box yet.
 
-- **Permissions:** add your user to the `uucp` group on Arch, then log out and back in. QLC+'s udev rule doesn't help here, because it only covers the raw USB device, not the serial port.
+- **Permissions:** the serial port belongs to the `uucp` group on Arch. QLC+'s udev rule doesn't help here, because it only covers the raw USB device, not the serial port. The packages install `70-cuelight-enttec.rules`, which tags the ENTTEC's serial port `uaccess` so whoever is signed in at the screen can open it, with no group to join or new login. (Joining `uucp` also works, but on Omarchy the new group only reaches launcher apps after a reboot, because the systemd user manager keeps the old groups across log outs.)
 - **Use the stable name:** open `/dev/serial/by-id/usb-ENTTEC_DMX_USB_PRO_…`, not `/dev/ttyUSB0`, which can become `ttyUSB1` after a replug.
 - **If the port is busy or vanishes:** ModemManager and brltty are known to grab USB serial chips. A udev rule with `ENV{ID_MM_DEVICE_IGNORE}="1"` keeps ModemManager off it.
 - **Unplugged mid-show:** show a big "DMX disconnected" banner, retry every second, and resend the current look as soon as it's back.

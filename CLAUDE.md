@@ -86,6 +86,11 @@ Packaging (step 11):
   installed and the port is `DEFAULT_PORT`.
 - `cuelight-app --serve` runs the server with no window, using the
   bundled screens; `/usr/bin/cuelight` is a shell wrapper for it.
+- Linux packages (not the AppImage) ship `70-cuelight-enttec.rules`, which tags
+  the ENTTEC's serial port `uaccess` so the signed-in user can open it without
+  the `uucp`/`dialout` group (QLC+'s rule only covers the raw USB device).
+  `scripts/install-local.sh` builds the checkout into the Arch package and
+  installs it, for trying local builds on the real box.
 - Not yet tried: a real Windows install, the hint wording on Windows and Mac,
   the phone remote on a real phone.
 
