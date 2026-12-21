@@ -343,8 +343,14 @@ fn tools() -> Vec<Value> {
         ),
         tool(
             "new_show",
-            "Start a new, empty cue list with the same lights, saved under this name. The current show is saved first.",
-            obj(json!({ "name": { "type": "string" } }), &["name"]),
+            "Start a new, empty cue list saved under this name, with the same lights unless keep_lights is false (then the stage starts empty). The current show is saved first.",
+            obj(
+                json!({
+                    "name": { "type": "string" },
+                    "keep_lights": { "type": "boolean", "description": "Copy the lights from the open show. Default true." },
+                }),
+                &["name"],
+            ),
             false,
         ),
         tool(
@@ -772,20 +778,25 @@ fn run_tool(app: &Arc<App>, name: &str, args: &Value) -> Result<String, String> 
         }
         "new_show" | "open_show" => {
             let show_name = need_str(args, "name")?;
-            let kind = if name == "new_show" {
-                "new_show"
+            let keep_lights = args
+                .get("keep_lights")
+                .and_then(Value::as_bool)
+                .unwrap_or(true);
+            let cmd = if name == "new_show" {
+                json!({ "type": "new_show", "name": show_name, "keep_lights": keep_lights })
             } else {
-                "open"
+                json!({ "type": "open", "name": show_name })
             };
-            crate::ws::handle(
-                app,
-                &json!({ "type": kind, "name": show_name }).to_string(),
-                true,
-            )?;
+            crate::ws::handle(app, &cmd.to_string(), true)?;
             Ok(if name == "new_show" {
                 format!(
-                    "Started a new show \"{}\" with the same lights",
-                    show_name.trim()
+                    "Started a new show \"{}\" {}",
+                    show_name.trim(),
+                    if keep_lights {
+                        "with the same lights"
+                    } else {
+                        "with an empty stage"
+                    }
                 )
             } else {
                 format!("Opened \"{}\"", show_name.trim())

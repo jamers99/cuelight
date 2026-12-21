@@ -8,7 +8,7 @@ The full plan is in [docs/PLAN.md](docs/PLAN.md).
 
 ## What it does (first version)
 
-- **Stage view**: the six lights from above, glowing in the color and
+- **Stage view**: your lights from above, glowing in the color and
   brightness they are really putting out.
 - **Set up lights**: click lights (or a group), pick a color and brightness.
 - **Cues**: record what's on stage as a cue, with a fade time. Rename,
@@ -26,6 +26,11 @@ The full plan is in [docs/PLAN.md](docs/PLAN.md).
   remembers which one you picked.
 
 ## Setting up lights
+
+The first time it opens, the stage is empty: press **Set up lights** (or let
+an agent do it). After that, **File → New show…** starts a new cue list with
+the lights from the show that's open; untick the box to start a show for
+another stage with no lights.
 
 The **Fixtures** tab lists every light with its DMX channels. Search QLC+'s
 fixture library (about 1,700 lights) by maker or model, pick a mode, say how

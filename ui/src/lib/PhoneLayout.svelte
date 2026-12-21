@@ -7,6 +7,7 @@
   import Stage from './Stage.svelte';
   import Programmer from './Programmer.svelte';
   import CueList from './CueList.svelte';
+  import EmptyStage from './EmptyStage.svelte';
 
   const showMode = $derived(conn.meta?.show_mode ?? false);
   let tab = $state<'run' | 'stage' | 'cues'>('run');
@@ -27,7 +28,10 @@
       <Playback compact />
       <LivePanel />
     {:else if tab === 'stage'}
-      <section class="panel stage"><Stage mode={showMode ? 'view' : 'pick'} /></section>
+      <section class="panel stage">
+        <Stage mode={showMode ? 'view' : 'pick'} />
+        {#if conn.state?.show.lights.length === 0 && !showMode}<EmptyStage />{/if}
+      </section>
       {#if !showMode}<Programmer />{/if}
     {:else}
       <CueList editable={false} />
@@ -88,6 +92,7 @@
     gap: 10px;
   }
   .stage {
+    position: relative;
     padding: 4px;
   }
   nav {

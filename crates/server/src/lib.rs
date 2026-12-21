@@ -397,7 +397,8 @@ fn startup(config: &Config, app_dirs: &AppDirs) -> (Show, PathBuf, Option<Resume
                 .file_stem()
                 .map(|s| s.to_string_lossy().into_owned())
                 .unwrap_or_else(|| "My show".into());
-            Show::church_rig(&name)
+            // An empty stage: other people's rigs aren't ours.
+            Show::empty(&name)
         }
     };
     let resume = resume.filter(|r| r.show_path == path);

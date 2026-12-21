@@ -23,13 +23,23 @@
     if (name) conn.send({ type: 'save_as', name });
   }
 
+  // A new show keeps the open show's lights unless unticked: usually it's
+  // the same stage.
   async function newShow() {
     menu = null;
-    const name = await dialogs.ask('New show', {
-      placeholder: 'Name, like Christmas Eve',
-      ok: 'Make it',
+    const count = st?.show.lights.length ?? 0;
+    const opts = { placeholder: 'Name, like Christmas Eve', ok: 'Make it' };
+    if (!count) {
+      const name = await dialogs.ask('New show', opts);
+      if (name) conn.send({ type: 'new_show', name, keep_lights: false });
+      return;
+    }
+    const lights = count === 1 ? '1 light' : `${count} lights`;
+    const answer = await dialogs.askWithCheck('New show', {
+      ...opts,
+      check: { label: `Use the ${lights} from “${st?.show.name}”`, value: true },
     });
-    if (name) conn.send({ type: 'new_show', name });
+    if (answer) conn.send({ type: 'new_show', name: answer.text, keep_lights: answer.checked });
   }
 
   function open(name: string) {

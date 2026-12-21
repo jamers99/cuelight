@@ -1,5 +1,5 @@
 import { defineConfig, devices } from '@playwright/test';
-import { mkdtempSync } from 'node:fs';
+import { copyFileSync, mkdirSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -10,6 +10,9 @@ import { join } from 'node:path';
 const port = 7711;
 const simPort = 7712; // the on-screen controller (tests/controller-sim.spec.ts)
 const dataDir = mkdtempSync(join(tmpdir(), 'lights-e2e-'));
+// A first run has an empty stage, so start from the church rig instead.
+mkdirSync(join(dataDir, 'shows'));
+copyFileSync(new URL('./tests/church-rig.json', import.meta.url), join(dataDir, 'shows', 'My show.json'));
 
 export default defineConfig({
   testDir: 'tests',

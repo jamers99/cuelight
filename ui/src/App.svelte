@@ -15,6 +15,7 @@
   import JoinScreen from './lib/JoinScreen.svelte';
   import PhoneLayout from './lib/PhoneLayout.svelte';
   import Dialog from './lib/Dialog.svelte';
+  import EmptyStage from './lib/EmptyStage.svelte';
 
   let showDmx = $state(false);
   let view = $state<'cues' | 'fixtures'>('cues');
@@ -25,6 +26,7 @@
   const phone = $derived(width < 700);
   const laptop = $derived(!!conn.session && !conn.remote);
   const agentBusy = $derived(laptop && !!meta?.agents.on && !!meta?.agents.busy);
+  const noLights = $derived(conn.state?.show.lights.length === 0);
 
   // Show mode is for running the show, so it always shows the cues.
   $effect(() => {
@@ -110,6 +112,12 @@
         <div class="left">
           <section class="stage-wrap panel">
             <Stage mode={showMode ? 'view' : 'pick'} />
+            {#if noLights && !showMode}
+              <EmptyStage
+                onsetup={() => (view = 'fixtures')}
+                onagents={laptop ? () => (connectOpen = true) : undefined}
+              />
+            {/if}
           </section>
           <LivePanel />
           {#if !showMode}
@@ -159,6 +167,7 @@
     overflow-y: auto;
   }
   .stage-wrap {
+    position: relative;
     padding: 6px;
   }
   .loading {

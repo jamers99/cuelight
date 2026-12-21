@@ -110,3 +110,20 @@ test('show mode hides the editing tools', async ({ page }) => {
   await page.locator('.mode').click();
   await expect(page.getByRole('button', { name: 'Record new cue' })).toBeVisible();
 });
+
+test('a new show can start with an empty stage', async ({ page }, info) => {
+  await page.getByRole('button', { name: 'File' }).click();
+  await page.getByRole('button', { name: 'New show…' }).click();
+  const dialog = page.getByRole('dialog', { name: 'New show' });
+  const keep = dialog.getByRole('checkbox', { name: /Use the 6 lights from/ });
+  await expect(keep).toBeChecked();
+  await keep.uncheck();
+  await dialog.getByRole('textbox').fill(`e2e empty ${info.project.name} ${Date.now()}`);
+  await dialog.getByRole('button', { name: 'Make it' }).click();
+
+  await expect(page.locator('[data-light]')).toHaveCount(0);
+  const empty = page.getByTestId('empty-stage');
+  await expect(empty).toContainText('No lights yet');
+  await empty.getByRole('button', { name: 'Set up lights' }).click();
+  await expect(page.getByText('No lights yet. Find yours in the library')).toBeVisible();
+});

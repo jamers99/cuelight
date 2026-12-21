@@ -1,0 +1,64 @@
+{
+  "version": 1,
+  "name": "My show",
+  "lights": [
+    {
+      "id": "fresnel-l",
+      "name": "Fresnel L",
+      "fixture": { "manufacturer": "Chauvet", "model": "EVE F-50Z", "mode": "3 Channel" },
+      "address": 1,
+      "x": 0.07,
+      "y": 0.9,
+      "group": "Left stand"
+    },
+    {
+      "id": "q12-ll",
+      "name": "Left stand, left",
+      "fixture": { "manufacturer": "Chauvet", "model": "SlimPAR Q12ILS", "mode": "9 Channel" },
+      "address": 11,
+      "x": 0.17,
+      "y": 0.9,
+      "group": "Left stand"
+    },
+    {
+      "id": "q12-lr",
+      "name": "Left stand, right",
+      "fixture": { "manufacturer": "Chauvet", "model": "SlimPAR Q12ILS", "mode": "9 Channel" },
+      "address": 21,
+      "x": 0.27,
+      "y": 0.9,
+      "group": "Left stand"
+    },
+    {
+      "id": "q12-rl",
+      "name": "Right stand, left",
+      "fixture": { "manufacturer": "Chauvet", "model": "SlimPAR Q12ILS", "mode": "9 Channel" },
+      "address": 31,
+      "x": 0.73,
+      "y": 0.9,
+      "group": "Right stand"
+    },
+    {
+      "id": "q12-rr",
+      "name": "Right stand, right",
+      "fixture": { "manufacturer": "Chauvet", "model": "SlimPAR Q12ILS", "mode": "9 Channel" },
+      "address": 41,
+      "x": 0.83,
+      "y": 0.9,
+      "group": "Right stand"
+    },
+    {
+      "id": "fresnel-r",
+      "name": "Fresnel R",
+      "fixture": { "manufacturer": "Chauvet", "model": "EVE F-50Z", "mode": "3 Channel" },
+      "address": 51,
+      "x": 0.93,
+      "y": 0.9,
+      "group": "Right stand"
+    }
+  ],
+  "scenes": [],
+  "cues": [],
+  "settings": { "back_fade": 1.0, "default_fade": 3.0 },
+  "next_id": 1
+}

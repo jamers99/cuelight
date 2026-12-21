@@ -23,7 +23,18 @@ fn temp_dir(name: &str) -> PathBuf {
     dir
 }
 
+/// Start from the church rig, as if it had been set up before (a first run
+/// has an empty stage). Leaves a show that's already there alone.
+fn seed_church_rig(data: &std::path::Path) {
+    let path = data.join("shows/My show.json");
+    if !path.exists() {
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        engine::showfile::save(&path, &engine::Show::church_rig("My show"), false).unwrap();
+    }
+}
+
 fn config(data: &std::path::Path) -> Config {
+    seed_church_rig(data);
     Config {
         port: 0,
         data_dir: data.to_path_buf(),
@@ -423,6 +434,18 @@ async fn agents_set_up_a_show_over_mcp() {
     assert!(!err, "{msg}");
     let (msg, err) = mcp.tool("record_cue", json!({"name": "Dark"})).await;
     assert!(!err && msg.contains("Every light is off"), "{msg}");
+
+    // A new show for another stage starts empty when asked.
+    let (msg, err) = mcp
+        .tool(
+            "new_show",
+            json!({"name": "Fellowship hall", "keep_lights": false}),
+        )
+        .await;
+    assert!(!err && msg.ends_with("with an empty stage"), "{msg}");
+    let (show, _) = mcp.tool("get_show", json!({})).await;
+    let show: Value = serde_json::from_str(&show).unwrap();
+    assert_eq!(show["lights"], json!([]), "{show}");
 
     // Stop agents.
     send(&mut ws, json!({"type": "set_agents", "on": false})).await;

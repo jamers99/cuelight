@@ -34,6 +34,10 @@ Decisions made while building, beyond the plan:
   crash. The window app holds it while it has focus and lets go 5 s after
   losing it (`crates/app/src/screen_on.rs`).
 - Every cue stores the whole look; lights not in a cue's scene are off.
+- Each show file holds its own lights (no shared rig yet, see PLAN.md). A
+  first run has an empty stage; `Show::church_rig` is test data only, and
+  the browser tests copy `ui/tests/church-rig.json` in as "My show". New
+  show copies the open show's lights unless `keep_lights` is false.
 - MCP is hand-rolled in `crates/server` (JSON-RPC over HTTP at `/mcp`), not a
   crate. Agents send the same engine commands as the screens. Off by default,
   bearer token, 127.0.0.1 only, read-only in show mode.

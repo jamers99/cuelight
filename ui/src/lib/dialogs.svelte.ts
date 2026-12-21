@@ -9,7 +9,9 @@ export interface DialogRequest {
   placeholder?: string;
   ok: string;
   danger?: boolean;
-  resolve: (answer: string | null) => void;
+  /** A checkbox under the text box, and whether it starts ticked. */
+  check?: { label: string; value: boolean };
+  resolve: (answer: string | null, checked: boolean) => void;
 }
 
 class Dialogs {
@@ -33,6 +35,23 @@ class Dialogs {
     });
   }
 
+  /** Ask for a line of text with a checkbox under it. Null if cancelled or left empty. */
+  askWithCheck(
+    title: string,
+    opts: { check: { label: string; value: boolean }; placeholder?: string; ok?: string },
+  ) {
+    return new Promise<{ text: string; checked: boolean } | null>((resolve) => {
+      this.#show({
+        kind: 'ask',
+        title,
+        ok: opts.ok ?? 'OK',
+        placeholder: opts.placeholder,
+        check: opts.check,
+        resolve: (text, checked) => resolve(text === null ? null : { text, checked }),
+      });
+    });
+  }
+
   confirm(title: string, opts: { body?: string; ok?: string; danger?: boolean } = {}) {
     return new Promise<boolean>((resolve) => {
       this.#show({
@@ -47,16 +66,16 @@ class Dialogs {
   }
 
   #show(req: DialogRequest) {
-    this.current?.resolve(null);
+    this.current?.resolve(null, false);
     this.current = req;
   }
 
-  finish(answer: string | null) {
+  finish(answer: string | null, checked = false) {
     const req = this.current;
     this.current = null;
     if (!req) return;
-    if (req.kind === 'ask') req.resolve(answer?.trim() ? answer.trim() : null);
-    else req.resolve(answer);
+    if (req.kind === 'ask') req.resolve(answer?.trim() ? answer.trim() : null, checked);
+    else req.resolve(answer, checked);
   }
 }
 

@@ -170,7 +170,9 @@ impl Show {
     }
 
     /// James's church rig: two fresnels on the outer ends of the stands and
-    /// four Q12 ILS between them, addressed audience left to right.
+    /// four Q12 ILS between them, addressed audience left to right. Sample
+    /// data for tests only: a first run starts with an empty stage. The
+    /// browser tests load the same rig from `ui/tests/church-rig.json`.
     pub fn church_rig(name: &str) -> Self {
         let q12 = |mode: &str| FixtureRef {
             manufacturer: "Chauvet".into(),
@@ -267,6 +269,13 @@ mod tests {
         let addrs: Vec<_> = show.lights.iter().map(|l| l.address).collect();
         assert_eq!(addrs, [1, 11, 21, 31, 41, 51]);
         assert!(show.validate().is_ok());
+    }
+
+    #[test]
+    fn browser_tests_start_from_the_same_rig() {
+        let file: Show =
+            serde_json::from_str(include_str!("../../../ui/tests/church-rig.json")).unwrap();
+        assert_eq!(file, Show::church_rig("My show"));
     }
 
     #[test]

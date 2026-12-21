@@ -3,9 +3,13 @@
 
   const req = $derived(dialogs.current);
   let text = $state('');
+  let checked = $state(false);
 
   $effect(() => {
-    if (req) text = req.value ?? '';
+    if (req) {
+      text = req.value ?? '';
+      checked = req.check?.value ?? false;
+    }
   });
 
   function focus(el: HTMLElement) {
@@ -14,7 +18,7 @@
   }
 
   function ok() {
-    dialogs.finish(req?.kind === 'ask' ? text : '');
+    dialogs.finish(req?.kind === 'ask' ? text : '', checked);
   }
 </script>
 
@@ -40,6 +44,12 @@
       {#if req.body}<p class="body">{req.body}</p>{/if}
       {#if req.kind === 'ask'}
         <input bind:value={text} placeholder={req.placeholder ?? ''} use:focus />
+        {#if req.check}
+          <label class="check">
+            <input type="checkbox" bind:checked />
+            {req.check.label}
+          </label>
+        {/if}
       {/if}
       <div class="buttons">
         <button type="button" class="quiet" onclick={() => dialogs.finish(null)}>Cancel</button>
@@ -82,6 +92,16 @@
   }
   input {
     width: 100%;
+  }
+  .check {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    color: var(--text-2);
+  }
+  .check input {
+    width: auto;
+    margin: 0;
   }
   .buttons {
     display: flex;

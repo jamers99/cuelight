@@ -21,7 +21,23 @@ fn temp_dir(name: &str) -> PathBuf {
     dir
 }
 
+/// Start from the church rig, as if it had been set up before (a first run
+/// has an empty stage). Leaves a show that's already there alone.
+fn seed_church_rig(data: &std::path::Path) {
+    let path = data.join("shows/My show.json");
+    if !path.exists() {
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        engine::showfile::save(&path, &engine::Show::church_rig("My show"), false).unwrap();
+    }
+}
+
 fn config(data: &std::path::Path) -> Config {
+    seed_church_rig(data);
+    bare_config(data)
+}
+
+/// No show yet, like a first run.
+fn bare_config(data: &std::path::Path) -> Config {
     let ui = data.join("ui");
     std::fs::create_dir_all(&ui).unwrap();
     std::fs::write(
@@ -306,6 +322,39 @@ async fn save_as_open_and_new() {
     send(&mut ws, json!({"type":"save_as","name":"../escape"})).await;
     let e = next_of(&mut ws, "error").await;
     assert!(e["message"].as_str().unwrap().contains("can't contain"));
+    running.shutdown().await;
+    let _ = std::fs::remove_dir_all(data);
+}
+
+#[tokio::test]
+async fn first_run_has_an_empty_stage() {
+    let data = temp_dir("first-run");
+    let running = server::start(bare_config(&data)).await.unwrap();
+    let mut ws = connect(&format!("ws://{}/ws", running.addr)).await;
+    let st = next_of(&mut ws, "state").await;
+    assert_eq!(st["meta"]["show_file"], "My show");
+    assert_eq!(st["state"]["show"]["lights"], json!([]));
+    running.shutdown().await;
+    let _ = std::fs::remove_dir_all(data);
+}
+
+#[tokio::test]
+async fn new_show_can_start_with_an_empty_stage() {
+    let data = temp_dir("new-empty");
+    let running = server::start(config(&data)).await.unwrap();
+    let mut ws = connect(&format!("ws://{}/ws", running.addr)).await;
+    next_of(&mut ws, "state").await;
+    send(
+        &mut ws,
+        json!({"type":"new_show","name":"Elsewhere","keep_lights":false}),
+    )
+    .await;
+    let st = state_where(&mut ws, |v| v["meta"]["show_file"] == "Elsewhere").await;
+    assert_eq!(st["state"]["show"]["lights"], json!([]));
+    // The show it came from keeps its lights.
+    send(&mut ws, json!({"type":"open","name":"My show"})).await;
+    let st = state_where(&mut ws, |v| v["meta"]["show_file"] == "My show").await;
+    assert_eq!(st["state"]["show"]["lights"].as_array().unwrap().len(), 6);
     running.shutdown().await;
     let _ = std::fs::remove_dir_all(data);
 }

@@ -74,6 +74,8 @@ A theatre show really needs four things: lights, scenes, a cue list with fades, 
 | Show (timeline), audio, scripts | Cues timed to music | Maybe never | Later |
 | Virtual Console | A panel of buttons and sliders you build | Not needed: the cue list and live panel are the console | Skip |
 
+**Lights live in each show, for now.** A show file holds its own lights, so it opens anywhere on its own and its cues never change behind its back. "New show…" copies the lights from the open show, which covers the usual "one rig, many shows" case; untick its box to start with an empty stage instead. A first run starts with an empty stage and a "Set up lights" prompt, since the church rig only suits this stage (it stays as test data). A rig kept apart from shows is on hold until there's a solid plan: scenes store levels per light, so changing a shared rig would quietly change older shows' cues. A possible next step: "Use lights from another show…" in fixture setup, warning when cues use lights that would go.
+
 **Under the hood, one loop does it all.** About 40 times a second the app works out every channel from the current cue, how far the fade has gone (measured by the clock, not by counting ticks) and any live changes. Each light gets one "intensity" value. Lights with a dimmer channel use it; lights without one, like the Q12 in 4-channel mode, have their colors scaled by it. The master fader and blackout act on intensity, so they work on every light. With one cue list and a live panel, the latest change simply wins; QLC+'s mixing rules between several playbacks (`engine/src/universe.cpp`) can wait. Keeping this engine separate from the screens makes it easy to test, and it's what lets the simulator work.
 
 **Playback rules to decide up front**

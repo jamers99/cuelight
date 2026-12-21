@@ -53,6 +53,10 @@ enum ServerCommand {
     },
     NewShow {
         name: String,
+        /// Copy the lights from the open show (the usual case: one rig,
+        /// many shows). False starts with an empty stage.
+        #[serde(default = "yes")]
+        keep_lights: bool,
     },
     SetOutput {
         output: OutputKind,
@@ -84,6 +88,10 @@ enum ServerCommand {
     DeleteColor {
         name: String,
     },
+}
+
+fn yes() -> bool {
+    true
 }
 
 const SERVER_COMMANDS: &[&str] = &[
@@ -285,7 +293,7 @@ fn server_command(app: &Arc<App>, cmd: ServerCommand) -> Result<(), String> {
             inner.resume_written = None;
             Ok(())
         }
-        ServerCommand::NewShow { name } => {
+        ServerCommand::NewShow { name, keep_lights } => {
             let path = app.show_path_for(&name)?;
             if path.exists() {
                 return Err(format!("there's already a show called \"{}\"", name.trim()));
@@ -293,9 +301,11 @@ fn server_command(app: &Arc<App>, cmd: ServerCommand) -> Result<(), String> {
             if inner.dirty {
                 app.save(&mut inner, false)?;
             }
-            // Same lights, empty cue list.
+            // Empty cue list, and the same lights unless asked not to.
             let mut show = Show::empty(name.trim());
-            show.lights = inner.session.show.lights.clone();
+            if keep_lights {
+                show.lights = inner.session.show.lights.clone();
+            }
             inner.session.replace_show(show);
             inner.show_path = path;
             inner.saved_once = false;
