@@ -58,6 +58,12 @@ enum ServerCommand {
         #[serde(default = "yes")]
         keep_lights: bool,
     },
+    /// Rename the show and its file (and backups) to match.
+    RenameShow {
+        name: String,
+    },
+    /// Show the shows folder in the file manager (laptop only).
+    OpenShowsFolder,
     SetOutput {
         output: OutputKind,
     },
@@ -101,6 +107,8 @@ const SERVER_COMMANDS: &[&str] = &[
     "save_as",
     "open",
     "new_show",
+    "rename_show",
+    "open_shows_folder",
     "set_output",
     "set_show_mode",
     "dismiss_resumed",
@@ -116,6 +124,7 @@ const SERVER_COMMANDS: &[&str] = &[
 
 /// Server commands a phone or tablet may not send.
 const LAPTOP_ONLY: &[&str] = &[
+    "open_shows_folder",
     "set_output",
     "set_agents",
     "new_agent_token",
@@ -259,6 +268,7 @@ fn server_command(app: &Arc<App>, cmd: ServerCommand) -> Result<(), String> {
                 Ok(())
             });
         }
+        ServerCommand::OpenShowsFolder => return app.open_shows_folder(),
         _ => {}
     }
     let mut inner = app.lock();
@@ -268,7 +278,8 @@ fn server_command(app: &Arc<App>, cmd: ServerCommand) -> Result<(), String> {
         | ServerCommand::SetRemote { .. }
         | ServerCommand::ForgetDevices
         | ServerCommand::SaveColor { .. }
-        | ServerCommand::DeleteColor { .. } => Ok(()),
+        | ServerCommand::DeleteColor { .. }
+        | ServerCommand::OpenShowsFolder => Ok(()),
         ServerCommand::Save => app.save(&mut inner, true),
         ServerCommand::SaveAs { name } => {
             let path = app.show_path_for(&name)?;
@@ -316,6 +327,7 @@ fn server_command(app: &Arc<App>, cmd: ServerCommand) -> Result<(), String> {
             inner.resume_written = None;
             app.save(&mut inner, true)
         }
+        ServerCommand::RenameShow { name } => app.rename_show(&mut inner, &name),
         ServerCommand::SetOutput { output } => {
             if inner.output.kind() != output {
                 // Drop the old one first so the ENTTEC port is free.

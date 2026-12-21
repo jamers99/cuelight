@@ -545,7 +545,7 @@ impl Session {
                 if name.is_empty() {
                     return bad("the show needs a name");
                 }
-                self.checkpoint();
+                // Not undoable: the name goes with the show's file.
                 self.show.name = name;
                 Ok(changed)
             }
@@ -754,7 +754,10 @@ impl Session {
                 ..Outcome::default()
             });
         };
+        // The name goes with the show's file, so undo leaves it alone.
+        let name = self.show.name.clone();
         to.push(std::mem::replace(&mut self.show, prev));
+        self.show.name = name;
         self.follow(keep);
         if keep.is_some() && self.current().is_none() {
             // The live cue doesn't exist in this version: fade it out.
@@ -1053,6 +1056,27 @@ mod tests {
         assert_eq!(s.current(), None);
         assert!(s.look(1.0)["fresnel-l"].intensity > 0.7);
         assert_eq!(s.look(3.0)["fresnel-l"].intensity, 0.0);
+    }
+
+    #[test]
+    fn undo_keeps_the_show_name() {
+        let mut s = session();
+        two_cues(&mut s);
+        s.show.name = "Christmas".into();
+        s.apply(Command::Undo, 0.0).unwrap();
+        assert_eq!(s.show.name, "Christmas");
+        s.apply(Command::Redo, 0.0).unwrap();
+        assert_eq!(s.show.name, "Christmas");
+        s.apply(
+            Command::SetShowName {
+                name: "Easter".into(),
+            },
+            0.0,
+        )
+        .unwrap();
+        s.apply(Command::Undo, 0.0).unwrap();
+        assert_eq!(s.show.name, "Easter");
+        assert_eq!(s.show.cues.len(), 1);
     }
 
     #[test]

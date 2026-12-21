@@ -249,6 +249,64 @@ impl App {
         Ok(self.shows_dir().join(format!("{name}.json")))
     }
 
+    /// Rename the show, and move its file and backups to the new name so
+    /// the Open list matches. Not undoable, like Save as.
+    pub fn rename_show(&self, inner: &mut Inner, name: &str) -> Result<(), String> {
+        // Checks the name; the file stays in its own folder (`--show`).
+        self.show_path_for(name)?;
+        let old_path = inner.show_path.clone();
+        let new_path = old_path.with_file_name(format!("{}.json", name.trim()));
+        if new_path != old_path {
+            // On Windows and macOS "christmas" and "Christmas" are one file.
+            let same_file = std::fs::canonicalize(&new_path)
+                .ok()
+                .is_some_and(|p| std::fs::canonicalize(&old_path).ok() == Some(p));
+            if new_path.exists() && !same_file {
+                return Err(format!("there's already a show called \"{}\"", name.trim()));
+            }
+            if old_path.exists() {
+                std::fs::rename(&old_path, &new_path)
+                    .map_err(|e| format!("Couldn't rename the show file: {e}"))?;
+                for n in 1..=showfile::BACKUPS {
+                    let from = showfile::backup_path(&old_path, n);
+                    if from.exists() {
+                        let _ = std::fs::rename(&from, showfile::backup_path(&new_path, n));
+                    }
+                }
+            }
+        }
+        inner.show_path = new_path;
+        inner.session.show.name = name.trim().to_string();
+        inner.resume_written = None;
+        self.save(inner, false)
+    }
+
+    /// Show the shows folder in the system's file manager.
+    pub fn open_shows_folder(&self) -> Result<(), String> {
+        let dir = self.shows_dir();
+        std::fs::create_dir_all(&dir)
+            .map_err(|e| format!("Couldn't make the shows folder: {e}"))?;
+        let program = if cfg!(windows) {
+            "explorer"
+        } else if cfg!(target_os = "macos") {
+            "open"
+        } else {
+            "xdg-open"
+        };
+        let mut child = std::process::Command::new(program)
+            .arg(&dir)
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .map_err(|e| format!("Couldn't open {}: {e}", dir.display()))?;
+        // Reap it so it doesn't linger as a zombie.
+        std::thread::spawn(move || {
+            let _ = child.wait();
+        });
+        Ok(())
+    }
+
     pub fn access(&self) -> MutexGuard<'_, Access> {
         self.access.lock().unwrap_or_else(|e| e.into_inner())
     }

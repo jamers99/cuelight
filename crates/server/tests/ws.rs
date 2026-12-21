@@ -388,6 +388,56 @@ async fn new_show_can_start_with_an_empty_stage() {
 }
 
 #[tokio::test]
+async fn renaming_the_show_renames_its_file() {
+    let data = temp_dir("rename");
+    let running = server::start(config(&data)).await.unwrap();
+    let mut ws = connect(&format!("ws://{}/ws", running.addr)).await;
+    next_of(&mut ws, "state").await;
+    send(&mut ws, json!({"type":"save"})).await;
+    send(&mut ws, json!({"type":"save"})).await;
+    state_where(&mut ws, |v| v["meta"]["unsaved"] == false).await;
+    send(&mut ws, json!({"type":"new_show","name":"Easter"})).await;
+    send(&mut ws, json!({"type":"open","name":"My show"})).await;
+    send(&mut ws, json!({"type":"rename_show","name":"Christmas"})).await;
+    let st = state_where(&mut ws, |v| v["meta"]["show_file"] == "Christmas").await;
+    assert_eq!(st["state"]["show"]["name"], "Christmas");
+    assert_eq!(st["meta"]["shows"], json!(["Christmas", "Easter"]));
+    let shows = data.join("shows");
+    assert!(!shows.join("My show.json").exists());
+    assert!(std::fs::read_to_string(shows.join("Christmas.json"))
+        .unwrap()
+        .contains("Christmas"));
+    assert!(shows.join("Christmas.json.bak1").exists());
+    assert!(!shows.join("My show.json.bak1").exists());
+
+    send(&mut ws, json!({"type":"rename_show","name":"Easter"})).await;
+    let e = next_of(&mut ws, "error").await;
+    assert!(e["message"].as_str().unwrap().contains("already a show"));
+    running.shutdown().await;
+    let _ = std::fs::remove_dir_all(data);
+}
+
+#[tokio::test]
+async fn renaming_a_show_from_elsewhere_keeps_it_there() {
+    let data = temp_dir("rename-elsewhere");
+    let elsewhere = data.join("elsewhere");
+    let mut cfg = bare_config(&data);
+    cfg.show = Some(elsewhere.join("Pageant.json"));
+    let running = server::start(cfg).await.unwrap();
+    let mut ws = connect(&format!("ws://{}/ws", running.addr)).await;
+    next_of(&mut ws, "state").await;
+    send(&mut ws, json!({"type":"rename_show","name":"Nativity"})).await;
+    state_where(&mut ws, |v| {
+        v["meta"]["show_file"] == "Nativity" && v["meta"]["unsaved"] == false
+    })
+    .await;
+    running.shutdown().await;
+    assert!(elsewhere.join("Nativity.json").exists());
+    assert!(!data.join("shows/Nativity.json").exists());
+    let _ = std::fs::remove_dir_all(data);
+}
+
+#[tokio::test]
 async fn autosaves_after_a_change() {
     let data = temp_dir("autosave");
     let running = server::start(config(&data)).await.unwrap();

@@ -29,6 +29,12 @@ Decisions made while building, beyond the plan:
   resume file in the data dir is removed on clean exit), and offers "fade out
   and start from top" in a banner.
 - The output (sim or ENTTEC) is remembered in `settings.json`.
+- Renaming the show (the name at top left) renames its file and backups too,
+  so the File menu's Open list matches, in the folder the file is already in
+  (`--show` can open one elsewhere). The name isn't undoable: undo and redo
+  keep the current name, so it never drifts from the file name.
+  File → Open shows folder (laptop only) opens `<data dir>/shows` with
+  `xdg-open`, `open` or `explorer`.
 - Show mode and the focused window take the same lock (`showmode.rs`): an
   idle-only `systemd-inhibit` (not sleep), which ends with the app even on a
   crash. The window app holds it while it has focus and lets go 5 s after

@@ -222,6 +222,8 @@ export type Command =
   | { type: 'save_as'; name: string }
   | { type: 'open'; name: string }
   | { type: 'new_show'; name: string; keep_lights?: boolean }
+  | { type: 'rename_show'; name: string }
+  | { type: 'open_shows_folder' }
   | { type: 'set_output'; output: OutputKind }
   | { type: 'set_show_mode'; on: boolean }
   | { type: 'dismiss_resumed' }

@@ -50,7 +50,7 @@
   async function rename() {
     if (showMode) return;
     const name = await dialogs.ask('Show name', { value: st?.show.name ?? '', ok: 'Rename' });
-    if (name) conn.send({ type: 'set_show_name', name });
+    if (name) conn.send({ type: 'rename_show', name });
   }
 
   function setOutput(output: 'sim' | 'enttec') {
@@ -104,6 +104,10 @@
               {#each meta.shows as name}
                 <button class="quiet" onclick={() => open(name)} class:here={name === meta.show_file}>{name}</button>
               {/each}
+            {/if}
+            {#if !conn.remote}
+              <div class="rule"></div>
+              <button class="quiet" onclick={() => { menu = null; conn.send({ type: 'open_shows_folder' }); }}>Open shows folder</button>
             {/if}
           </div>
         {/if}
@@ -263,6 +267,11 @@
   }
   .menu .here {
     color: var(--accent);
+  }
+  .rule {
+    height: 1px;
+    margin: 4px 8px;
+    background: var(--line-strong);
   }
   .sep {
     font-size: var(--fs-xs);
