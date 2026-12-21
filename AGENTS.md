@@ -83,7 +83,8 @@ when trying something on the real box with the ENTTEC or phones.
 
 ## Testing notes
 
-- `ui` pins TypeScript 6 because svelte-check doesn't support 7 yet.
+- `ui` uses TypeScript 7, which svelte-check still calls experimental; it
+  needs the `contentMappers` entry in `ui/tsconfig.json` to check `.svelte` files.
 - Playwright's browser download is blocked on the cloud machines used so far;
   CI runs `npm run e2e`. Locally on such a machine, WebKitWebDriver
   (`apt install webkit2gtk-driver`) with

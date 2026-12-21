@@ -69,7 +69,7 @@
     {/if}
     <ol bind:this={listEl}>
       {#each cues as cue, i (cue.id)}
-        <li data-index={i} class:current={i === current} class:next={i === next} class:tap={!editable}>
+        <li data-index={i} class={{ current: i === current, next: i === next, tap: !editable }}>
           <!-- Running the show (not editable), this button covers the whole
                row, so a tap anywhere on it goes to the cue. -->
           <button
@@ -86,7 +86,7 @@
             <input
               class="rename"
               bind:value={renameText}
-              use:focusOnMount
+              {@attach focusOnMount}
               onblur={() => finishRename(i)}
               onkeydown={(e) => {
                 if (e.key === 'Enter') finishRename(i);

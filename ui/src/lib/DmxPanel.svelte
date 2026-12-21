@@ -14,7 +14,7 @@
   <h2>DMX values</h2>
   <div class="grid">
     {#each conn.dmx as v, i}
-      <div class="cell" class:lit={v > 0} title="{owner(i + 1)} channel {i + 1}">
+      <div class={['cell', { lit: v > 0 }]} title="{owner(i + 1)} channel {i + 1}">
         <span class="ch">{i + 1}</span>
         <span class="v" data-channel={i + 1}>{v}</span>
       </div>

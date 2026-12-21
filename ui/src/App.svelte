@@ -86,7 +86,7 @@
 {:else if phone && conn.state}
   <PhoneLayout />
 {:else}
-  <div class="app" class:show-mode={showMode}>
+  <div class={['app', { 'show-mode': showMode }]}>
     <TopBar bind:showDmx bind:view onconnect={laptop ? () => (connectOpen = true) : undefined} />
 
     {#if meta?.resumed}

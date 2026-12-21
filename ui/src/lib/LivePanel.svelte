@@ -23,8 +23,7 @@
     <span class="pct mono">{Math.round(master * 100)}</span>
   </label>
   <button
-    class="blackout led"
-    class:active={blackout}
+    class={['blackout led', { active: blackout }]}
     onclick={() => conn.send({ type: 'set_blackout', on: !blackout })}
     tabindex="-1"
     aria-pressed={blackout}

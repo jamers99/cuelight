@@ -8,8 +8,7 @@
 </script>
 
 <button
-  class="toggle"
-  class:checked={on}
+  class={['toggle', { checked: on }]}
   role="switch"
   aria-checked={on}
   aria-label={label}

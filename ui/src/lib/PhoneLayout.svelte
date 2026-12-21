@@ -40,8 +40,8 @@
   </div>
 
   <nav aria-label="Phone screens">
-    <button class:sel={tab === 'run'} onclick={() => (tab = 'run')}>Run</button>
-    <button class:sel={tab === 'stage'} onclick={() => (tab = 'stage')}>Stage</button>
+    <button class={{ sel: tab === 'run' }} onclick={() => (tab = 'run')}>Run</button>
+    <button class={{ sel: tab === 'stage' }} onclick={() => (tab = 'stage')}>Stage</button>
   </nav>
 </div>
 

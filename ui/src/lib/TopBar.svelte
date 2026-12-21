@@ -85,8 +85,8 @@
 
   {#if !showMode}
     <nav class="tabs" aria-label="Screens">
-      <button class="led" class:on={view === 'cues'} onclick={() => (view = 'cues')} tabindex="-1">Cues</button>
-      <button class="led" class:on={view === 'fixtures'} onclick={() => (view = 'fixtures')} tabindex="-1">Fixtures</button>
+      <button class={['led', { on: view === 'cues' }]} onclick={() => (view = 'cues')} tabindex="-1">Cues</button>
+      <button class={['led', { on: view === 'fixtures' }]} onclick={() => (view = 'fixtures')} tabindex="-1">Fixtures</button>
     </nav>
 
     <div class="tools">
@@ -102,7 +102,7 @@
             {#if meta && meta.shows.length}
               <div class="sep">Open</div>
               {#each meta.shows as name}
-                <button class="quiet" onclick={() => open(name)} class:here={name === meta.show_file}>{name}</button>
+                <button class={['quiet', { here: name === meta.show_file }]} onclick={() => open(name)}>{name}</button>
               {/each}
             {/if}
             {#if !conn.remote}
@@ -115,7 +115,7 @@
       <button class="icon" onclick={() => conn.send({ type: 'undo' })} disabled={!st?.can_undo} title="Undo (Ctrl+Z)" aria-label="Undo" tabindex="-1"><Icon name="undo" size={15} /></button>
       <button class="icon" onclick={() => conn.send({ type: 'redo' })} disabled={!st?.can_redo} title="Redo (Ctrl+Shift+Z)" aria-label="Redo" tabindex="-1"><Icon name="redo" size={15} /></button>
       {#if view === 'cues'}
-        <button class="led dmx-btn" class:on={showDmx} onclick={() => (showDmx = !showDmx)} tabindex="-1">DMX values</button>
+        <button class={['led dmx-btn', { on: showDmx }]} onclick={() => (showDmx = !showDmx)} tabindex="-1">DMX values</button>
       {/if}
     </div>
   {/if}
@@ -128,9 +128,7 @@
 
   {#if onconnect}
     <button
-      class="led connect"
-      class:on={remoteOn || agentsOn}
-      class:busy={meta?.agents.busy}
+      class={['led connect', { on: remoteOn || agentsOn, busy: meta?.agents.busy }]}
       onclick={onconnect}
       tabindex="-1"
       title="Phones, tablets and AI agents"
@@ -144,9 +142,7 @@
 
   <div class="menu-wrap">
     <button
-      class="lcd status"
-      class:bad={meta && !meta.output_status.ok}
-      class:live={meta?.output === 'enttec' && meta.output_status.ok}
+      class={['lcd status', { bad: meta && !meta.output_status.ok, live: meta?.output === 'enttec' && meta.output_status.ok }]}
       title={meta?.output_status.detail ?? ''}
       onclick={() => (menu = menu === 'output' ? null : 'output')}
       disabled={conn.remote}
@@ -158,8 +154,8 @@
     </button>
     {#if menu === 'output'}
       <div class="menu panel right">
-        <button class="quiet" onclick={() => setOutput('sim')} class:here={meta?.output === 'sim'}>Simulator only</button>
-        <button class="quiet" onclick={() => setOutput('enttec')} class:here={meta?.output === 'enttec'}>ENTTEC DMX USB Pro</button>
+        <button class={['quiet', { here: meta?.output === 'sim' }]} onclick={() => setOutput('sim')}>Simulator only</button>
+        <button class={['quiet', { here: meta?.output === 'enttec' }]} onclick={() => setOutput('enttec')}>ENTTEC DMX USB Pro</button>
         {#if meta?.output_status.detail}
           <p class="detail muted">{meta.output_status.detail}</p>
         {/if}
@@ -174,8 +170,8 @@
     title="Show mode hides editing and keeps the screen awake"
     aria-label={showMode ? 'Show mode is on, switch to program mode' : 'Program mode, switch to show mode'}
   >
-    <span class:sel={!showMode}><span class="lamp" class:on={!showMode}></span>Program</span>
-    <span class:sel={showMode} class="show"><span class="lamp" class:on={showMode}></span>Show</span>
+    <span class={{ sel: !showMode }}><span class={['lamp', { on: !showMode }]}></span>Program</span>
+    <span class={['show', { sel: showMode }]}><span class={['lamp', { on: showMode }]}></span>Show</span>
   </button>
 </header>
 

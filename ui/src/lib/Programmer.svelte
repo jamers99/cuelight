@@ -54,7 +54,7 @@
     <span class="label" title={selected.map((l) => l.name).join(', ')}>Pick{selected.length ? ` · ${selected.length}` : ''}</span>
     <div class="picks">
       {#each picks as g}
-        <button class="led" class:on={isPicked(g.ids)} onclick={() => selection.set(g.ids)} tabindex="-1">{g.name}</button>
+        <button class={['led', { on: isPicked(g.ids) }]} onclick={() => selection.set(g.ids)} tabindex="-1">{g.name}</button>
       {/each}
       <button class="led" onclick={() => selection.clear()} disabled={!selected.length} tabindex="-1">None</button>
     </div>

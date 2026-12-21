@@ -139,7 +139,7 @@
           </thead>
           <tbody>
             {#each [...lights].sort((a, b) => a.address - b.address) as l (l.id)}
-              <tr class:sel={editing?.id === l.id} onclick={() => selection.set([l.id])} data-patch={l.id}>
+              <tr class={{ sel: editing?.id === l.id }} onclick={() => selection.set([l.id])} data-patch={l.id}>
                 <td>{l.name}</td>
                 <td class="fixture">
                   {l.fixture.model}
@@ -158,7 +158,7 @@
 
   <div class="side">
     {#if editing}
-      {@const l = editing}
+      {const l = $derived(editing)}
       <section class="panel form" aria-label="Edit light">
         <div class="form-head">
           <h3>{l.name}</h3>
@@ -281,7 +281,7 @@
         {#if searchError}
           <p class="bad small">{searchError}</p>
         {/if}
-        <ul class="results" class:dim={searching}>
+        <ul class={['results', { dim: searching }]}>
           {#each results as f (f.manufacturer + '/' + f.model)}
             <li>
               <button class="quiet result" onclick={() => choose(f)}>

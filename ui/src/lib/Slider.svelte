@@ -40,7 +40,7 @@
   }
 </script>
 
-<div class="slider" class:disabled>
+<div class={['slider', { disabled }]}>
   <div class="top">
     <span class="label">{label}</span>
     {#if readout}<span class="readout num">{readout}</span>{/if}

@@ -113,11 +113,11 @@
   );
 </script>
 
-<div class="lcd screen" class:fill>
-<svg bind:this={svgEl} viewBox="0 0 {W} {H}" class="stage" class:placing={mode === 'place'} role="img" aria-label="Stage view">
+<div class={['lcd screen', { fill }]}>
+<svg bind:this={svgEl} viewBox="0 0 {W} {H}" class={['stage', { placing: mode === 'place' }]} role="img" aria-label="Stage view">
   <defs>
     {#each lights as l (l.id)}
-      {@const s = sim(l.id)}
+      {const s = $derived(sim(l.id))}
       <radialGradient id="pool-{l.id}" cx="50%" cy="50%" r="50%">
         <stop offset="0%" stop-color={rgb(s)} stop-opacity={0.85 * s.intensity} />
         <stop offset="55%" stop-color={rgb(s)} stop-opacity={0.35 * s.intensity} />
@@ -139,15 +139,15 @@
   <!-- Pools of light on the floor, where each beam lands -->
   <g style="mix-blend-mode: screen">
     {#each lights as l (l.id)}
-      {@const b = beamPos(l)}
-      {@const wide = !hasColor(l, info)}
+      {const b = $derived(beamPos(l))}
+      {const wide = $derived(!hasColor(l, info))}
       <ellipse
         cx={b.x}
         cy={b.y}
         rx={wide ? 150 : 95}
         ry={wide ? 150 : 120}
         fill="url(#pool-{l.id})"
-        class:strobe={sim(l.id).strobe}
+        class={{ strobe: sim(l.id).strobe }}
       />
     {/each}
   </g>
@@ -155,40 +155,37 @@
   <!-- In setup, a line from each light to where its beam lands -->
   {#if mode === 'place'}
     {#each lights as l (l.id)}
-      {@const p = pos(l)}
-      {@const b = beamPos(l)}
-      <line x1={p.x} y1={p.y} x2={b.x} y2={b.y} class="aim" class:selected={selection.has(l.id)} />
+      {const p = $derived(pos(l))}
+      {const b = $derived(beamPos(l))}
+      <line x1={p.x} y1={p.y} x2={b.x} y2={b.y} class={['aim', { selected: selection.has(l.id) }]} />
     {/each}
   {/if}
 
   <!-- Stands or bars, one per group -->
   {#each bars as group}
-    {@const xs = group.map((l) => l.x * W)}
-    {@const y = group.reduce((sum, l) => sum + pos(l).y, 0) / group.length}
+    {const xs = $derived(group.map((l) => l.x * W))}
+    {const y = $derived(group.reduce((sum, l) => sum + pos(l).y, 0) / group.length)}
     <line x1={Math.min(...xs) - 30} x2={Math.max(...xs) + 30} y1={y} y2={y} class="bar" />
   {/each}
 
   <!-- The lights -->
   {#each lights as l (l.id)}
-    {@const p = pos(l)}
-    {@const s = sim(l.id)}
+    {const p = $derived(pos(l))}
+    {const s = $derived(sim(l.id))}
     <!-- Names break at commas. Near an edge they also break at spaces, to
          stay narrow, and the label moves in just enough to stay on the
          stage. Half widths are estimated from the mono type (each letter is
          0.6em): 14px names, 12.5px "ch N · 100%" lines. -->
-    {@const half = (ps: string[], addr: string) =>
-      Math.max(addr.length * 12.5, ...ps.map((t) => t.length * 14)) * 0.3 + 4}
-    {@const addr = `ch ${l.address} · 100%`}
-    {@const byComma = l.name.split(', ')}
-    {@const commaHalf = half(byComma, addr)}
-    {@const parts = p.x < commaHalf || p.x > W - commaHalf ? l.name.split(/,? /) : byComma}
-    {@const h = parts === byComma ? commaHalf : half(parts, addr)}
-    {@const tx = clamp(p.x, h, W - h) - p.x}
+    {const half = $derived((ps: string[], addr: string) =>
+      Math.max(addr.length * 12.5, ...ps.map((t) => t.length * 14)) * 0.3 + 4)}
+    {const addr = $derived(`ch ${l.address} · 100%`)}
+    {const byComma = $derived(l.name.split(', '))}
+    {const commaHalf = $derived(half(byComma, addr))}
+    {const parts = $derived(p.x < commaHalf || p.x > W - commaHalf ? l.name.split(/,? /) : byComma)}
+    {const h = $derived(parts === byComma ? commaHalf : half(parts, addr))}
+    {const tx = $derived(clamp(p.x, h, W - h) - p.x)}
     <g
-      class="light"
-      class:selected={selection.has(l.id)}
-      class:editable
-      class:dragging={dragging?.id === l.id}
+      class={['light', { selected: selection.has(l.id), editable, dragging: dragging?.id === l.id }]}
       data-light={l.id}
       data-intensity={s.intensity.toFixed(3)}
       data-color="{s.r},{s.g},{s.b}"
@@ -204,7 +201,7 @@
       onkeydown={() => {}}
     >
       <rect x="-28" y="-28" width="56" height="56" rx="10" class="ring" />
-      <circle r="22" fill="url(#lens-{l.id})" class="lens" class:strobe={s.strobe} />
+      <circle r="22" fill="url(#lens-{l.id})" class={['lens', { strobe: s.strobe }]} />
       {#if live.has(l.id)}
         <circle r="6" cx="22" cy="-22" class="live-dot" />
       {/if}
@@ -220,12 +217,9 @@
   <!-- In setup, a handle on each beam to aim it -->
   {#if mode === 'place'}
     {#each lights as l (l.id)}
-      {@const b = beamPos(l)}
+      {const b = $derived(beamPos(l))}
       <g
-        class="beam-handle"
-        class:selected={selection.has(l.id)}
-        class:set={!!l.beam}
-        class:dragging={dragging?.id === l.id && dragging.what === 'beam'}
+        class={['beam-handle', { selected: selection.has(l.id), set: !!l.beam, dragging: dragging?.id === l.id && dragging.what === 'beam' }]}
         data-beam={l.id}
         transform="translate({b.x} {b.y})"
         onpointerdown={(e) => down(e, l, 'beam')}

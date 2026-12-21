@@ -17,7 +17,7 @@
   const lit = $derived(fade ? Math.ceil(fade.progress * SEGMENTS) : 0);
 </script>
 
-<section class="playback" class:compact>
+<section class={['playback', { compact }]}>
   <div class="lcd display">
     <div class="now" data-testid="now">
       <span class="tag">Now</span>
@@ -40,7 +40,7 @@
     </div>
     <div class="meter" aria-hidden="true">
       {#each { length: SEGMENTS }, i}
-        <span class:lit={i < lit}></span>
+        <span class={{ lit: i < lit }}></span>
       {/each}
     </div>
     <div class="remaining">{fade ? `${fade.remaining.toFixed(1)}s left` : ''}</div>

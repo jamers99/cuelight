@@ -156,12 +156,11 @@
   }
 </script>
 
-<div class="mixer" class:off={disabled}>
+<div class={['mixer', { off: disabled }]}>
   <div class="swatches">
     {#each SWATCHES as s}
       <button
-        class="swatch"
-        class:picked={!!color && !disabled && sameColor(color, s.color)}
+        class={['swatch', { picked: !!color && !disabled && sameColor(color, s.color) }]}
         style="background: {css(s.color)}"
         title={s.name}
         aria-label={s.name}
@@ -171,16 +170,14 @@
       ></button>
     {/each}
     {#if note}<span class="note">{note}</span>{/if}
-    <button class="led mix-key" class:on={mixing} onclick={() => (mixing = !mixing)} aria-expanded={mixing} tabindex="-1">Mix</button>
+    <button class={['led mix-key', { on: mixing }]} onclick={() => (mixing = !mixing)} aria-expanded={mixing} tabindex="-1">Mix</button>
   </div>
 
   {#if saved.length}
     <div class="saved">
       {#each saved as s (s.name)}
         <button
-          class="named"
-          class:picked={!editing && !!color && !disabled && sameColor(color, s.color)}
-          class:editing
+          class={['named', { picked: !editing && !!color && !disabled && sameColor(color, s.color), editing }]}
           disabled={!editing && disabled}
           onclick={() => (editing ? deleteColor(s.name) : choose(s.color))}
           aria-label={editing ? `Delete ${s.name}` : s.name}
@@ -210,7 +207,7 @@
         <button class="quiet add" onclick={saveColor} {disabled} tabindex="-1">+ Save color</button>
         <div class="modes" role="tablist">
           {#each MODES as [m, label]}
-            <button role="tab" aria-selected={mode === m} class="led" class:on={mode === m} onclick={() => (mode = m)} tabindex="-1">{label}</button>
+            <button role="tab" aria-selected={mode === m} class={['led', { on: mode === m }]} onclick={() => (mode = m)} tabindex="-1">{label}</button>
           {/each}
         </div>
       </div>

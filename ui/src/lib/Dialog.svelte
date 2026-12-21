@@ -43,7 +43,7 @@
       <h3>{req.title}</h3>
       {#if req.body}<p class="body">{req.body}</p>{/if}
       {#if req.kind === 'ask'}
-        <input bind:value={text} placeholder={req.placeholder ?? ''} use:focus />
+        <input bind:value={text} placeholder={req.placeholder ?? ''} {@attach focus} />
         {#if req.check}
           <label class="check">
             <input type="checkbox" bind:checked />
@@ -56,7 +56,7 @@
         {#if req.kind === 'ask'}
           <button type="submit" class="primary">{req.ok}</button>
         {:else}
-          <button type="submit" class={req.danger ? 'solid-danger' : 'primary'} use:focus>{req.ok}</button>
+          <button type="submit" class={req.danger ? 'solid-danger' : 'primary'} {@attach focus}>{req.ok}</button>
         {/if}
       </div>
     </form>
