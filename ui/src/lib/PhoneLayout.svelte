@@ -1,5 +1,5 @@
 <script lang="ts">
-  // Narrow screens (phones): one thing at a time, GO first.
+  // Narrow screens (phones): GO and the cues first, the stage on its own tab.
   import { conn } from './connection.svelte';
   import Icon from './Icon.svelte';
   import Playback from './Playback.svelte';
@@ -9,7 +9,7 @@
   import CueList from './CueList.svelte';
 
   const showMode = $derived(conn.meta?.show_mode ?? false);
-  let tab = $state<'run' | 'stage' | 'cues'>('run');
+  let tab = $state<'run' | 'stage'>('run');
 </script>
 
 <div class="phone">
@@ -24,20 +24,20 @@
 
   <div class="body">
     {#if tab === 'run'}
-      <Playback compact />
-      <LivePanel />
-    {:else if tab === 'stage'}
-      <section class="panel stage"><Stage mode={showMode ? 'view' : 'pick'} /></section>
-      {#if !showMode}<Programmer />{/if}
-    {:else}
+      <section class="panel run" aria-label="Playback">
+        <Playback compact />
+        <LivePanel />
+      </section>
       <CueList editable={false} />
+    {:else}
+      <section class="panel stage" aria-label="Stage"><Stage mode={showMode ? 'view' : 'pick'} /></section>
+      {#if !showMode}<Programmer />{/if}
     {/if}
   </div>
 
   <nav aria-label="Phone screens">
     <button class:sel={tab === 'run'} onclick={() => (tab = 'run')}>Run</button>
     <button class:sel={tab === 'stage'} onclick={() => (tab = 'stage')}>Stage</button>
-    <button class:sel={tab === 'cues'} onclick={() => (tab = 'cues')}>Cues</button>
   </nav>
 </div>
 
@@ -87,12 +87,22 @@
     flex-direction: column;
     gap: 10px;
   }
+  .run {
+    padding: 10px;
+    display: grid;
+    gap: 10px;
+    flex: none;
+  }
   .stage {
-    padding: 4px;
+    padding: 10px;
+  }
+  /* The cue list fills what's left and scrolls on its own. */
+  .body > :global(.cues) {
+    min-height: 12rem;
   }
   nav {
     display: grid;
-    grid-template-columns: repeat(3, 1fr);
+    grid-template-columns: repeat(2, 1fr);
     border-top: 1px solid var(--line);
     background: var(--surface);
     padding-bottom: env(safe-area-inset-bottom);

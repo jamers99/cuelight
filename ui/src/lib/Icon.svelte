@@ -12,7 +12,9 @@
     | 'trash'
     | 'grip'
     | 'dot'
-    | 'search';
+    | 'search'
+    | 'undo'
+    | 'redo';
   let { name, size = 16 }: { name: Name; size?: number } = $props();
 </script>
 
@@ -49,6 +51,10 @@
     <path d="M9 6h.01M9 12h.01M9 18h.01M15 6h.01M15 12h.01M15 18h.01" />
   {:else if name === 'dot'}
     <circle cx="12" cy="12" r="5" fill="currentColor" stroke="none" />
+  {:else if name === 'undo'}
+    <path d="M9 14 4 9l5-5" /><path d="M4 9h11a5 5 0 0 1 0 10h-3" />
+  {:else if name === 'redo'}
+    <path d="m15 14 5-5-5-5" /><path d="M20 9H9a5 5 0 0 0 0 10h3" />
   {:else if name === 'search'}
     <circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" />
   {/if}

@@ -26,9 +26,11 @@
     /** The color of the first picked light, or undefined if none. */
     color: Rgb | undefined;
     disabled: boolean;
+    /** Shown beside the Mix key, for example why color is off. */
+    note?: string;
     onpick: (c: Rgb) => void;
   }
-  let { color, disabled, onpick }: Props = $props();
+  let { color, disabled, note, onpick }: Props = $props();
 
   type Mode = 'warmth' | 'color' | 'mix';
   let mode = $state<Mode>('warmth');
@@ -109,6 +111,8 @@
   // Named colors saved on this computer, shared by every screen and show.
   const saved = $derived(conn.meta?.colors ?? []);
   let editing = $state(false);
+  // The sliders fold away so the record buttons stay in view.
+  let mixing = $state(false);
 
   async function saveColor() {
     const c = shown;
@@ -153,80 +157,6 @@
 </script>
 
 <div class="mixer" class:off={disabled}>
-  <div class="preview">
-    <div class="chip" style="background: {css(shown)}"></div>
-    <input
-      class="hex mono"
-      aria-label="Color code"
-      {disabled}
-      value={toHex(shown)}
-      onchange={(e) => typedHex(e.currentTarget)}
-      onkeydown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
-    />
-    <div class="modes" role="tablist">
-      {#each MODES as [m, label]}
-        <button role="tab" aria-selected={mode === m} class:on={mode === m} onclick={() => (mode = m)} tabindex="-1">{label}</button>
-      {/each}
-    </div>
-  </div>
-
-  {#if mode === 'warmth'}
-    <Slider
-      label="Candle ↔ Daylight"
-      value={kelvin}
-      min={KELVIN_MIN}
-      max={KELVIN_MAX}
-      step={50}
-      nudge={100}
-      track={warmTrack}
-      readout="{kelvinName(kelvin)} · {kelvin}K"
-      {disabled}
-      onchange={setKelvin}
-    />
-  {:else if mode === 'color'}
-    <Slider label="Hue" value={hue} min={0} max={360} step={1} nudge={3} track={hueTrack} wrap {disabled} onchange={setHue} />
-    <Slider
-      label="Strength"
-      value={strength}
-      min={0}
-      max={1}
-      step={0.01}
-      nudge={0.05}
-      track={strengthTrack}
-      readout="{Math.round(strength * 100)}%"
-      {disabled}
-      onchange={setStrength}
-    />
-  {:else}
-    {#each CHANNELS as [ch, label]}
-      <Slider {label} value={shown[ch]} min={0} max={255} nudge={5} track={channelTrack(ch)} readout={String(shown[ch])} {disabled} onchange={(v) => setChannel(ch, v)} />
-    {/each}
-  {/if}
-
-  <div class="saved">
-    {#each saved as s (s.name)}
-      <button
-        class="named"
-        class:picked={!editing && !!color && !disabled && sameColor(color, s.color)}
-        class:editing
-        disabled={!editing && disabled}
-        onclick={() => (editing ? deleteColor(s.name) : choose(s.color))}
-        aria-label={editing ? `Delete ${s.name}` : s.name}
-        tabindex="-1"
-      >
-        <span class="dot" style="background: {css(s.color)}"></span>
-        {s.name}
-        {#if editing}<span class="x" aria-hidden="true">×</span>{/if}
-      </button>
-    {/each}
-    {#if !editing}
-      <button class="quiet add" onclick={saveColor} {disabled} tabindex="-1">+ Save color</button>
-    {/if}
-    {#if saved.length}
-      <button class="quiet edit" onclick={() => (editing = !editing)} tabindex="-1">{editing ? 'Done' : 'Edit'}</button>
-    {/if}
-  </div>
-
   <div class="swatches">
     {#each SWATCHES as s}
       <button
@@ -240,49 +170,128 @@
         tabindex="-1"
       ></button>
     {/each}
+    {#if note}<span class="note">{note}</span>{/if}
+    <button class="led mix-key" class:on={mixing} onclick={() => (mixing = !mixing)} aria-expanded={mixing} tabindex="-1">Mix</button>
   </div>
+
+  {#if saved.length}
+    <div class="saved">
+      {#each saved as s (s.name)}
+        <button
+          class="named"
+          class:picked={!editing && !!color && !disabled && sameColor(color, s.color)}
+          class:editing
+          disabled={!editing && disabled}
+          onclick={() => (editing ? deleteColor(s.name) : choose(s.color))}
+          aria-label={editing ? `Delete ${s.name}` : s.name}
+          tabindex="-1"
+        >
+          <span class="dot" style="background: {css(s.color)}"></span>
+          {s.name}
+          {#if editing}<span class="x" aria-hidden="true">×</span>{/if}
+        </button>
+      {/each}
+      <button class="quiet edit" onclick={() => (editing = !editing)} tabindex="-1">{editing ? 'Done' : 'Edit'}</button>
+    </div>
+  {/if}
+
+  {#if mixing}
+    <div class="mixing">
+      <div class="preview">
+        <div class="chip" style="background: {css(shown)}"></div>
+        <input
+          class="hex"
+          aria-label="Color code"
+          {disabled}
+          value={toHex(shown)}
+          onchange={(e) => typedHex(e.currentTarget)}
+          onkeydown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
+        />
+        <button class="quiet add" onclick={saveColor} {disabled} tabindex="-1">+ Save color</button>
+        <div class="modes" role="tablist">
+          {#each MODES as [m, label]}
+            <button role="tab" aria-selected={mode === m} class="led" class:on={mode === m} onclick={() => (mode = m)} tabindex="-1">{label}</button>
+          {/each}
+        </div>
+      </div>
+
+      {#if mode === 'warmth'}
+        <Slider
+          label="Candle ↔ Daylight"
+          value={kelvin}
+          min={KELVIN_MIN}
+          max={KELVIN_MAX}
+          step={50}
+          nudge={100}
+          track={warmTrack}
+          readout="{kelvinName(kelvin)} · {kelvin}K"
+          {disabled}
+          onchange={setKelvin}
+        />
+      {:else if mode === 'color'}
+        <Slider label="Hue" value={hue} min={0} max={360} step={1} nudge={3} track={hueTrack} wrap {disabled} onchange={setHue} />
+        <Slider
+          label="Strength"
+          value={strength}
+          min={0}
+          max={1}
+          step={0.01}
+          nudge={0.05}
+          track={strengthTrack}
+          readout="{Math.round(strength * 100)}%"
+          {disabled}
+          onchange={setStrength}
+        />
+      {:else}
+        {#each CHANNELS as [ch, label]}
+          <Slider {label} value={shown[ch]} min={0} max={255} nudge={5} track={channelTrack(ch)} readout={String(shown[ch])} {disabled} onchange={(v) => setChannel(ch, v)} />
+        {/each}
+      {/if}
+    </div>
+  {/if}
 </div>
 
 <style>
   .mixer {
     display: flex;
     flex-direction: column;
-    gap: 12px;
+    gap: 10px;
     min-width: 0;
   }
-  .preview {
+  .swatches {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: 8px;
-    flex-wrap: wrap;
   }
-  .chip {
-    width: 40px;
-    height: 40px;
+  .swatch {
+    width: 34px;
+    height: 34px;
+    min-height: 0;
+    padding: 0;
     border-radius: var(--radius-sm);
-    box-shadow: inset 0 0 0 1px #0006;
-    flex: none;
+    box-shadow:
+      inset 0 -3px 0 #00000040,
+      0 2px 0 var(--shadow);
   }
-  .hex {
-    width: 6.5em;
+  .swatch:hover:not(:disabled) {
+    background: inherit;
+    filter: brightness(1.08);
   }
-  .modes {
-    display: flex;
-    gap: 2px;
-    background: var(--surface-2);
-    border-radius: var(--radius-sm);
-    padding: 2px;
+  .swatch.picked {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+  .mix-key,
+  .note {
     margin-left: auto;
   }
-  .modes button {
-    min-height: 30px;
-    background: transparent;
+  .note {
+    color: var(--muted);
     font-size: var(--fs-sm);
-    padding: 0 10px;
   }
-  .modes button.on {
-    background: var(--surface-3);
-    color: var(--text);
+  .note + .mix-key {
+    margin-left: 4px;
   }
   .saved {
     display: flex;
@@ -290,19 +299,23 @@
     gap: 8px;
   }
   .named {
-    min-height: 36px;
-    padding: 0 12px 0 6px;
-    border-radius: 18px;
+    min-height: 32px;
+    padding: 0 12px 0 5px;
     gap: 8px;
+    font-family: var(--font);
+    font-weight: 500;
+    font-size: var(--fs-sm);
+    letter-spacing: 0;
+    text-transform: none;
   }
   .named .dot {
-    width: 24px;
-    height: 24px;
-    border-radius: 50%;
+    width: 22px;
+    height: 22px;
+    border-radius: 3px;
     box-shadow: inset 0 0 0 1px #0006;
   }
   .named.picked {
-    outline: 2px solid var(--text);
+    outline: 2px solid var(--accent);
     outline-offset: 1px;
   }
   .named.editing {
@@ -312,34 +325,42 @@
     font-size: 18px;
     line-height: 1;
   }
-  .add,
-  .edit {
-    min-height: 36px;
-    color: var(--text-2);
-  }
   .edit {
     margin-left: auto;
+    min-height: 32px;
   }
-  .swatches {
+  .mixing {
     display: flex;
-    flex-wrap: wrap;
+    flex-direction: column;
+    gap: 12px;
+    padding: 12px;
+    border-radius: var(--radius-sm);
+    background: #191a1c;
+    box-shadow: inset 0 1px 3px #0008;
+  }
+  .preview {
+    display: flex;
+    align-items: center;
     gap: 8px;
+    flex-wrap: wrap;
   }
-  .swatch {
-    width: 32px;
-    height: 32px;
-    min-height: 0;
-    padding: 0;
-    border-radius: 50%;
+  .chip {
+    width: 34px;
+    height: 34px;
+    border-radius: var(--radius-sm);
     box-shadow: inset 0 0 0 1px #0006;
+    flex: none;
   }
-  .swatch:hover:not(:disabled) {
-    background: inherit;
-    transform: scale(1.08);
+  .hex {
+    width: 6.5em;
   }
-  .swatch.picked {
-    outline: 2px solid var(--text);
-    outline-offset: 2px;
+  .add {
+    min-height: 34px;
+  }
+  .modes {
+    display: flex;
+    gap: 6px;
+    margin-left: auto;
   }
   .off .chip,
   .off .named .dot,
