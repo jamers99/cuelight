@@ -34,6 +34,8 @@ export async function freshShow(page: Page, label: string) {
       }),
     { name },
   );
+  // Check it really is the new show, so a test never changes "My show".
+  await expect(page.locator('.show-name')).toHaveText(name);
   await expect(page.locator('[data-light]')).toHaveCount(6);
   await expect(page.locator('.cues li')).toHaveCount(0);
 }

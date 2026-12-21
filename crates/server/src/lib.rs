@@ -125,6 +125,9 @@ pub struct Meta {
     pub last_save_error: Option<String>,
     /// Set when the app picked up where it was after a crash.
     pub resumed: Option<String>,
+    /// Set when the last show couldn't be opened at startup, so the app
+    /// started a new one beside it instead.
+    pub open_problem: Option<String>,
     pub shows: Vec<String>,
     pub agents: access::AgentsMeta,
     pub remote: access::RemoteMeta,
@@ -148,6 +151,7 @@ pub(crate) struct Inner {
     pub saved_once: bool,
     pub last_save_error: Option<String>,
     pub resumed: Option<String>,
+    pub open_problem: Option<String>,
     pub inhibitor: Option<Inhibitor>,
     pub show_mode_problem: Option<String>,
     pub resume_written: Option<(Option<u32>, u32)>,
@@ -273,6 +277,7 @@ impl App {
             unsaved: inner.dirty,
             last_save_error: inner.last_save_error.clone(),
             resumed: inner.resumed.clone(),
+            open_problem: inner.open_problem.clone(),
             shows: self.list_shows(),
             controller: connected.as_ref().map(|p| p.name.clone()),
             controllers: self.profiles.iter().map(|p| p.name.clone()).collect(),
@@ -375,8 +380,19 @@ impl App {
     }
 }
 
+/// The show to start with, and what to tell the user about it.
+struct Startup {
+    show: Show,
+    path: PathBuf,
+    resume: Option<ResumeInfo>,
+    /// The last show couldn't be opened.
+    problem: Option<String>,
+}
+
 /// Open the show to start with, and work out whether we crashed last time.
-fn startup(config: &Config, app_dirs: &AppDirs) -> (Show, PathBuf, Option<ResumeInfo>) {
+/// A show that's there but can't be opened is left alone: the app starts a
+/// new, empty show beside it, so saving never writes over it.
+fn startup(config: &Config, app_dirs: &AppDirs) -> Startup {
     let resume = showfile::read_resume(&app_dirs.resume);
     let path = config
         .show
@@ -384,25 +400,43 @@ fn startup(config: &Config, app_dirs: &AppDirs) -> (Show, PathBuf, Option<Resume
         .or_else(|| resume.as_ref().map(|r| r.show_path.clone()))
         .or_else(|| app_dirs.last_show.clone())
         .unwrap_or_else(|| app_dirs.shows.join("My show.json"));
-    let show = match showfile::load(&path) {
-        Ok(show) => show,
+    let stem = |p: &Path| {
+        p.file_stem()
+            .map(|s| s.to_string_lossy().into_owned())
+            .unwrap_or_else(|| "My show".into())
+    };
+    let mut problem = None;
+    let (show, path) = match showfile::load(&path) {
+        Ok(show) => (show, path),
+        // A first run: an empty stage, since other people's rigs aren't ours.
+        Err(_) if !path.exists() => (Show::empty(&stem(&path)), path),
         Err(e) => {
-            if path.exists() {
-                eprintln!(
-                    "Couldn't open {}: {e}. Starting a new show.",
-                    path.display()
-                );
-            }
-            let name = path
-                .file_stem()
-                .map(|s| s.to_string_lossy().into_owned())
-                .unwrap_or_else(|| "My show".into());
-            // An empty stage: other people's rigs aren't ours.
-            Show::empty(&name)
+            let old = stem(&path);
+            let dir = path.parent().unwrap_or(&app_dirs.shows).to_path_buf();
+            let new = (1..)
+                .map(|i| match i {
+                    1 => format!("{old} (new)"),
+                    i => format!("{old} (new {i})"),
+                })
+                .map(|name| dir.join(format!("{name}.json")))
+                .find(|p| !p.exists())
+                .expect("a free name");
+            let msg = format!(
+                "Couldn't open \"{old}\": {e}. It's left as it was, and this is a new, empty show, \"{}\".",
+                stem(&new)
+            );
+            eprintln!("{msg}");
+            problem = Some(msg);
+            (Show::empty(&stem(&new)), new)
         }
     };
     let resume = resume.filter(|r| r.show_path == path);
-    (show, path, resume)
+    Startup {
+        show,
+        path,
+        resume,
+        problem,
+    }
 }
 
 struct AppDirs {
@@ -473,6 +507,7 @@ pub async fn start(config: Config) -> std::io::Result<Running> {
             saved_once: false,
             last_save_error: None,
             resumed: None,
+            open_problem: None,
             inhibitor: None,
             show_mode_problem: None,
             resume_written: None,
@@ -505,10 +540,16 @@ pub async fn start(config: Config) -> std::io::Result<Running> {
         shows: dirs_probe.shows_dir(),
         last_show: dirs_probe.last_show(),
     };
-    let (show, show_path, resume) = startup(&config, &app_dirs);
+    let Startup {
+        show,
+        path: show_path,
+        resume,
+        problem,
+    } = startup(&config, &app_dirs);
     {
         let mut inner = dirs_probe.lock();
         inner.session.replace_show(show);
+        inner.open_problem = problem;
         inner.session.lib = Library::full();
         if let Some(r) = &resume {
             // We crashed. Pick up at the same cue with no fade, so the lights

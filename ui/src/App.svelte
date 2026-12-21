@@ -96,6 +96,12 @@
         <button class="quiet" onclick={() => conn.send({ type: 'start_from_top' })}>Fade out and start from the top</button>
       </div>
     {/if}
+    {#if meta?.open_problem}
+      <div class="banner bad" role="alert" data-testid="open-problem">
+        <span>{meta.open_problem}</span>
+        <button onclick={() => conn.send({ type: 'dismiss_open_problem' })}>OK</button>
+      </div>
+    {/if}
     {#if meta?.last_save_error}
       <div class="banner bad" role="alert">{meta.last_save_error}</div>
     {/if}

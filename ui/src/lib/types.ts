@@ -111,6 +111,7 @@ export interface Meta {
   unsaved: boolean;
   last_save_error: string | null;
   resumed: string | null;
+  open_problem: string | null;
   shows: string[];
   agents: AgentsMeta;
   remote: RemoteMeta;
@@ -224,6 +225,7 @@ export type Command =
   | { type: 'set_output'; output: OutputKind }
   | { type: 'set_show_mode'; on: boolean }
   | { type: 'dismiss_resumed' }
+  | { type: 'dismiss_open_problem' }
   | { type: 'start_from_top' }
   | {
       type: 'add_light';

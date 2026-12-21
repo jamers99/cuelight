@@ -68,6 +68,8 @@ enum ServerCommand {
     DismissResumed,
     /// After a restart, go back to the top (dark) instead.
     StartFromTop,
+    /// Dismiss the "couldn't open the last show" note.
+    DismissOpenProblem,
     /// Let agents connect over MCP (laptop only).
     SetAgents {
         on: bool,
@@ -103,6 +105,7 @@ const SERVER_COMMANDS: &[&str] = &[
     "set_show_mode",
     "dismiss_resumed",
     "start_from_top",
+    "dismiss_open_problem",
     "set_agents",
     "new_agent_token",
     "set_remote",
@@ -345,6 +348,10 @@ fn server_command(app: &Arc<App>, cmd: ServerCommand) -> Result<(), String> {
         }
         ServerCommand::DismissResumed => {
             inner.resumed = None;
+            Ok(())
+        }
+        ServerCommand::DismissOpenProblem => {
+            inner.open_problem = None;
             Ok(())
         }
         ServerCommand::StartFromTop => {

@@ -37,7 +37,9 @@ Decisions made while building, beyond the plan:
 - Each show file holds its own lights (no shared rig yet, see PLAN.md). A
   first run has an empty stage; `Show::church_rig` is test data only, and
   the browser tests copy `ui/tests/church-rig.json` in as "My show". New
-  show copies the open show's lights unless `keep_lights` is false.
+  show copies the open show's lights unless `keep_lights` is false. If the
+  last show is there but won't open, the app leaves it alone, starts an
+  empty "<name> (new)" beside it and says so in a banner (`open_problem`).
 - MCP is hand-rolled in `crates/server` (JSON-RPC over HTTP at `/mcp`), not a
   crate. Agents send the same engine commands as the screens. Off by default,
   bearer token, 127.0.0.1 only, read-only in show mode.

@@ -327,6 +327,34 @@ async fn save_as_open_and_new() {
 }
 
 #[tokio::test]
+async fn a_show_that_wont_open_is_left_alone() {
+    let data = temp_dir("broken");
+    let broken = data.join("shows/My show.json");
+    std::fs::create_dir_all(broken.parent().unwrap()).unwrap();
+    std::fs::write(&broken, "not a show").unwrap();
+    std::fs::write(data.join("shows/My show (new).json"), "taken").unwrap();
+    let running = server::start(bare_config(&data)).await.unwrap();
+    let mut ws = connect(&format!("ws://{}/ws", running.addr)).await;
+    let st = next_of(&mut ws, "state").await;
+    // A new, empty show beside it, and a note saying why.
+    assert_eq!(st["meta"]["show_file"], "My show (new 2)");
+    assert_eq!(st["state"]["show"]["lights"], json!([]));
+    let problem = st["meta"]["open_problem"].as_str().unwrap();
+    assert!(problem.contains("Couldn't open \"My show\""), "{problem}");
+    // Changes save to the new show, never over the old file.
+    send(&mut ws, json!({"type":"set_show_name","name":"Rescue"})).await;
+    state_where(&mut ws, |v| {
+        v["meta"]["unsaved"] == false && v["state"]["show"]["name"] == "Rescue"
+    })
+    .await;
+    send(&mut ws, json!({"type":"dismiss_open_problem"})).await;
+    state_where(&mut ws, |v| v["meta"]["open_problem"].is_null()).await;
+    running.shutdown().await;
+    assert_eq!(std::fs::read_to_string(&broken).unwrap(), "not a show");
+    let _ = std::fs::remove_dir_all(data);
+}
+
+#[tokio::test]
 async fn first_run_has_an_empty_stage() {
     let data = temp_dir("first-run");
     let running = server::start(bare_config(&data)).await.unwrap();

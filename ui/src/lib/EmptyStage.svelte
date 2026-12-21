@@ -1,6 +1,8 @@
 <script lang="ts">
   // Shown over the stage while the show has no lights, like on a first run.
-  // Without onsetup (a phone) it only says where to set them up.
+  // Without onsetup (the phone layout) it only says where to set them up.
+  import { conn } from './connection.svelte';
+
   let { onsetup, onagents }: { onsetup?: () => void; onagents?: () => void } = $props();
 </script>
 
@@ -15,7 +17,9 @@
       {/if}
     </div>
   {:else}
-    <p class="muted">Set up the lights on the laptop.</p>
+    <p class="muted">
+      {conn.remote ? 'Set up the lights on the laptop.' : 'Make the window wider to set up the lights.'}
+    </p>
   {/if}
 </div>
 
