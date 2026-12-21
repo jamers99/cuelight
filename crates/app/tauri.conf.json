@@ -13,7 +13,9 @@
   },
   "bundle": {
     "active": true,
-    "targets": "all",
+    "targets": [
+      "nsis"
+    ],
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",
@@ -27,36 +29,6 @@
     },
     "category": "Utility",
     "shortDescription": "Simple stage lighting",
-    "linux": {
-      "deb": {
-        "files": {
-          "/usr/bin/cuelight": "../../packaging/linux/cuelight",
-          "/usr/lib/udev/rules.d/70-cuelight-enttec.rules": "../../packaging/linux/70-cuelight-enttec.rules",
-          "/etc/ufw/applications.d/cuelight": "../../packaging/linux/ufw-cuelight",
-          "/usr/lib/firewalld/services/cuelight.xml": "../../packaging/linux/firewalld-cuelight.xml",
-          "/usr/lib/Cuelight/cuelight-firewall": "../../packaging/linux/cuelight-firewall"
-        },
-        "postInstallScript": "../../packaging/linux/scripts/deb-postinst",
-        "preRemoveScript": "../../packaging/linux/scripts/deb-prerm",
-        "depends": [
-          "libasound2t64 | libasound2"
-        ]
-      },
-      "rpm": {
-        "files": {
-          "/usr/bin/cuelight": "../../packaging/linux/cuelight",
-          "/usr/lib/udev/rules.d/70-cuelight-enttec.rules": "../../packaging/linux/70-cuelight-enttec.rules",
-          "/etc/ufw/applications.d/cuelight": "../../packaging/linux/ufw-cuelight",
-          "/usr/lib/firewalld/services/cuelight.xml": "../../packaging/linux/firewalld-cuelight.xml",
-          "/usr/lib/Cuelight/cuelight-firewall": "../../packaging/linux/cuelight-firewall"
-        },
-        "postInstallScript": "../../packaging/linux/scripts/rpm-post",
-        "preRemoveScript": "../../packaging/linux/scripts/rpm-preun",
-        "depends": [
-          "alsa-lib"
-        ]
-      }
-    },
     "windows": {
       "nsis": {
         "installMode": "perMachine",

@@ -271,8 +271,8 @@ pub struct FirewallHelp {
     pub tool: Option<&'static str>,
     /// A command to open the port, when there's one to give.
     pub command: Option<String>,
-    /// The Linux package opened the port when it was installed, so the
-    /// firewall is less likely to be the problem.
+    /// `cuelight install` opened the port, so the firewall is less likely to
+    /// be the problem.
     pub opened: bool,
 }
 
@@ -283,18 +283,14 @@ pub fn firewall_help(port: u16) -> FirewallHelp {
     } else {
         None
     };
-    // The Linux packages install a "Cuelight" profile for each firewall, for
-    // the default port. Use it when it's there: the rule then reads as
-    // Cuelight, and goes with the profile when the app is removed.
-    let profile = |path: &str| port == crate::DEFAULT_PORT && Path::new(path).exists();
-    let opened = os == "linux" && profile(OPENED_NOTE);
+    // `cuelight install` adds a "Cuelight" ufw profile for the default port.
+    // Use it when it's there: the rule then reads as Cuelight, and goes with
+    // `cuelight uninstall`.
+    let installed = |path: &str| port == crate::DEFAULT_PORT && Path::new(path).exists();
+    let opened = os == "linux" && installed(OPENED_NOTE);
     let command = match (os, tool) {
-        (_, Some("ufw")) if profile(UFW_PROFILE) => Some("sudo ufw allow Cuelight".to_string()),
+        (_, Some("ufw")) if installed(UFW_PROFILE) => Some("sudo ufw allow Cuelight".to_string()),
         (_, Some("ufw")) => Some(format!("sudo ufw allow {port}/tcp")),
-        (_, Some("firewalld")) if profile(FIREWALLD_SERVICE) => Some(
-            "sudo firewall-cmd --permanent --add-service=cuelight && sudo firewall-cmd --reload"
-                .to_string(),
-        ),
         (_, Some("firewalld")) => Some(format!(
             "sudo firewall-cmd --permanent --add-port={port}/tcp && sudo firewall-cmd --reload"
         )),
@@ -311,11 +307,10 @@ pub fn firewall_help(port: u16) -> FirewallHelp {
     }
 }
 
-/// Where the Linux packages put the firewall profiles (see `packaging/linux`).
+/// Written by `cuelight install` (`packaging/linux/cuelight-setup.sh`): the
+/// ufw profile, and a note that it opened the default port, removed when
+/// `cuelight uninstall` closes it again.
 const UFW_PROFILE: &str = "/etc/ufw/applications.d/cuelight";
-const FIREWALLD_SERVICE: &str = "/usr/lib/firewalld/services/cuelight.xml";
-/// Written by `packaging/linux/cuelight-firewall` when the package opened the
-/// default port at install time, and removed when it closes it again.
 const OPENED_NOTE: &str = "/var/lib/cuelight/firewall";
 
 /// Which Linux firewall is in charge, from files anyone can read (asking the

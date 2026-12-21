@@ -1,3 +1,0 @@
-#!/bin/sh
-# Run the lights with no window; open the address it prints in a browser.
-exec /usr/bin/cuelight-app --serve "$@"

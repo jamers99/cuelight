@@ -32,7 +32,7 @@ export function firewallSteps(help: FirewallHelp, port: string): FirewallSteps {
     steps.push('Otherwise open System Settings, then Network, then Firewall, then Options, and allow Cuelight.');
   } else if (help.opened) {
     const which = help.tool ? ` (${help.tool})` : '';
-    steps.push(`Cuelight's installer already let phones through this computer's firewall${which}.`);
+    steps.push(`Installing Cuelight already let phones through this computer's firewall${which}.`);
     if (help.command) command = { label: 'If someone has closed it since, run this once in a terminal:', text: help.command };
   } else if (help.command) {
     steps.push(`This computer's firewall (${help.tool}) doesn't ask; it quietly blocks phones.`);

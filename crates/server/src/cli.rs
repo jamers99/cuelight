@@ -1,6 +1,6 @@
 //! The command line: run the engine and screens with no window, until Ctrl+C.
 //!
-//! Used by the `cuelight` program and by the packaged app's `--serve`.
+//! Used by `cargo run -p server` and by the app's `--serve`.
 
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -72,10 +72,9 @@ pub fn parse(args: &[String]) -> Result<Config, String> {
     Ok(config)
 }
 
-/// Run until Ctrl+C. `ui_dir` is used when `--ui` isn't given and the
-/// screens aren't found the usual way (the packaged app passes its own).
-pub async fn run(args: &[String], ui_dir: Option<PathBuf>) -> ExitCode {
-    let mut config = match parse(args) {
+/// Run until Ctrl+C.
+pub async fn run(args: &[String]) -> ExitCode {
+    let config = match parse(args) {
         Ok(c) => c,
         Err(e) if e.is_empty() => {
             print!("{HELP}");
@@ -86,9 +85,6 @@ pub async fn run(args: &[String], ui_dir: Option<PathBuf>) -> ExitCode {
             return ExitCode::from(64);
         }
     };
-    if config.ui_dir.is_none() {
-        config.ui_dir = ui_dir;
-    }
     if config.ui_dir.is_none() {
         eprintln!("Note: the screens aren't built. Run `npm install && npm run build` in ui/.");
     }

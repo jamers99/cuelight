@@ -8,10 +8,10 @@ describe('firewallSteps', () => {
     expect(s.steps[0]).toContain('ufw');
   });
 
-  it('says so when the installer already opened the port', () => {
+  it('says so when installing already opened the port', () => {
     const s = firewallSteps({ os: 'linux', tool: 'ufw', command: 'sudo ufw allow Cuelight', opened: true }, '7700');
     expect(s.lead).toContain('network');
-    expect(s.steps[0]).toContain('installer');
+    expect(s.steps[0]).toContain('already');
     expect(s.command?.label).toContain('closed');
   });
 

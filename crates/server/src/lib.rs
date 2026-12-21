@@ -9,6 +9,7 @@ mod access;
 mod agents;
 pub mod cli;
 pub mod colors;
+pub mod install;
 pub mod output;
 mod remote;
 pub mod showmode;
@@ -68,15 +69,17 @@ pub struct Config {
     pub controller: bool,
 }
 
+/// `$XDG_DATA_HOME`, or `~/.local/share`.
+fn data_home() -> Option<PathBuf> {
+    match std::env::var_os("XDG_DATA_HOME").filter(|d| !d.is_empty()) {
+        Some(d) => Some(PathBuf::from(d)),
+        None => std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/share")),
+    }
+}
+
 impl Config {
     pub fn default_data_dir() -> PathBuf {
-        if let Some(d) = std::env::var_os("XDG_DATA_HOME").filter(|d| !d.is_empty()) {
-            return PathBuf::from(d).join("cuelight");
-        }
-        if let Some(home) = std::env::var_os("HOME") {
-            return PathBuf::from(home).join(".local/share/cuelight");
-        }
-        PathBuf::from("cuelight-data")
+        data_home().map_or_else(|| PathBuf::from("cuelight-data"), |d| d.join("cuelight"))
     }
 
     /// Where the built screens probably are.

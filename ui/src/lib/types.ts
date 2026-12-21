@@ -163,7 +163,7 @@ export interface FirewallHelp {
   /** On Linux: "ufw" or "firewalld", when one was found. */
   tool: string | null;
   command: string | null;
-  /** The Linux package opened the port when it was installed. */
+  /** `cuelight install` opened the port. */
   opened: boolean;
 }
 

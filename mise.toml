@@ -1,0 +1,21 @@
+[tools]
+node = "26"
+rust = "stable"
+
+[tasks.build]
+description = "Build the Linux download into target/dist (the program, its screens and the release tarball)"
+run = "scripts/build-linux.sh"
+
+[tasks.install]
+description = "Build this checkout and install it like a release: app menu, ENTTEC rule, firewall (asks for sudo)"
+depends = ["build"]
+run = "target/dist/cuelight/cuelight install"
+
+[tasks.test]
+description = "Everything CI checks, except the browser tests"
+run = [
+  "cargo fmt --all --check",
+  "cargo clippy --all-targets -- -D warnings",
+  "cargo test",
+  "cd ui && npm run check && npm test",
+]

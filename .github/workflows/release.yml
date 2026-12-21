@@ -1,8 +1,10 @@
 name: Release
 
 # Publishing a release on GitHub (Releases → Draft a new release, with a new
-# tag like v1.2.0) builds every installer from that tag and attaches them to
-# the release, with a SHA256SUMS file.
+# tag like v1.2.0) builds the Linux download and the Windows installer from
+# that tag and attaches them, with a SHA256SUMS file. The names stay the same
+# in every release, so mise finds the Linux one and
+# .../releases/latest/download/<name> always works.
 on:
   release:
     types: [published]
@@ -33,7 +35,8 @@ jobs:
           TAG: ${{ github.event.release.tag_name }}
         run: |
           mkdir dist
-          find artifacts -type f -exec cp {} dist/ \;
+          cp artifacts/*/cuelight-linux-x86_64.tar.gz dist/
+          cp artifacts/*/*-setup.exe dist/cuelight-windows-x64-setup.exe
           cd dist
           sha256sum * | tee SHA256SUMS
           gh release upload "$TAG" * --clobber
