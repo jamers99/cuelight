@@ -11,7 +11,7 @@ use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use engine::showfile;
-use engine::{Command, Show};
+use engine::{Command, Rgb, Show};
 use serde::Deserialize;
 
 use axum::Extension;
@@ -76,6 +76,14 @@ enum ServerCommand {
     },
     /// Paired phones and tablets need the code again.
     ForgetDevices,
+    /// Save a named color for every show (or change the one with that name).
+    SaveColor {
+        name: String,
+        color: Rgb,
+    },
+    DeleteColor {
+        name: String,
+    },
 }
 
 const SERVER_COMMANDS: &[&str] = &[
@@ -91,6 +99,8 @@ const SERVER_COMMANDS: &[&str] = &[
     "new_agent_token",
     "set_remote",
     "forget_devices",
+    "save_color",
+    "delete_color",
 ];
 
 /// Server commands a phone or tablet may not send.
@@ -229,6 +239,15 @@ fn server_command(app: &Arc<App>, cmd: ServerCommand) -> Result<(), String> {
             remote::forget_devices(app);
             return Ok(());
         }
+        ServerCommand::SaveColor { name, color } => {
+            return app.edit_colors(|list| crate::colors::save(list, &name, color));
+        }
+        ServerCommand::DeleteColor { name } => {
+            return app.edit_colors(|list| {
+                crate::colors::delete(list, &name);
+                Ok(())
+            });
+        }
         _ => {}
     }
     let mut inner = app.lock();
@@ -236,7 +255,9 @@ fn server_command(app: &Arc<App>, cmd: ServerCommand) -> Result<(), String> {
         ServerCommand::SetAgents { .. }
         | ServerCommand::NewAgentToken
         | ServerCommand::SetRemote { .. }
-        | ServerCommand::ForgetDevices => Ok(()),
+        | ServerCommand::ForgetDevices
+        | ServerCommand::SaveColor { .. }
+        | ServerCommand::DeleteColor { .. } => Ok(()),
         ServerCommand::Save => app.save(&mut inner, true),
         ServerCommand::SaveAs { name } => {
             let path = app.show_path_for(&name)?;

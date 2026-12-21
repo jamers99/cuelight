@@ -3,7 +3,7 @@
   // live on stage and clear on the next GO unless recorded.
   import { conn } from './connection.svelte';
   import { selection } from './selection.svelte';
-  import { SWATCHES, css, fromHex, sameColor, toHex } from './color';
+  import ColorMixer from './ColorMixer.svelte';
   import { hasColor, quickPicks } from './lights';
   import type { Rgb } from './types';
 
@@ -14,6 +14,9 @@
   const first = $derived(selected[0] ? levels[selected[0].id] : undefined);
   const colorIds = $derived(selected.filter((l) => hasColor(l, info)).map((l) => l.id));
   const anyColor = $derived(colorIds.length > 0);
+  // The color controls follow the first picked light that can change color,
+  // so a white-only light in the pick doesn't pull them back to white.
+  const firstColor = $derived(colorIds.length ? levels[colorIds[0]]?.color : undefined);
   const liveCount = $derived(conn.state?.live.length ?? 0);
   const current = $derived(conn.state?.current ?? null);
   const picks = $derived(quickPicks(lights, info));
@@ -79,33 +82,12 @@
     <button onclick={() => setIntensity(0)} disabled={!selected.length} tabindex="-1">Off</button>
   </div>
 
-  <div class="row colors" class:disabled={!anyColor}>
+  <div class="colors">
     <span class="label">Color</span>
-    <div class="swatches">
-      {#each SWATCHES as s}
-        <button
-          class="swatch"
-          class:picked={!!first && anyColor && sameColor(first.color, s.color)}
-          style="background: {css(s.color)}"
-          title={s.name}
-          aria-label={s.name}
-          disabled={!anyColor}
-          onclick={() => setColor(s.color)}
-          tabindex="-1"
-        ></button>
-      {/each}
-      <input
-        type="color"
-        title="Any color"
-        aria-label="Any color"
-        disabled={!anyColor}
-        value={first ? toHex(first.color) : '#ffffff'}
-        oninput={(e) => setColor(fromHex(e.currentTarget.value))}
-      />
-    </div>
     {#if selected.length && !anyColor}
       <span class="muted small">These lights are white only</span>
     {/if}
+    <ColorMixer color={firstColor} disabled={!anyColor} onpick={setColor} />
   </div>
 
   <div class="row record">
@@ -179,36 +161,10 @@
     width: 3rem;
     text-align: right;
   }
-  .swatches {
+  .colors {
     display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 6px;
-  }
-  .swatch {
-    width: 28px;
-    height: 28px;
-    min-height: 0;
-    padding: 0;
-    border-radius: 50%;
-    box-shadow: inset 0 0 0 1px #0006;
-  }
-  .swatch:hover:not(:disabled) {
-    background: inherit;
-    transform: scale(1.08);
-  }
-  .swatch.picked {
-    outline: 2px solid var(--text);
-    outline-offset: 2px;
-  }
-  input[type='color'] {
-    width: 36px;
-    height: 28px;
-    min-height: 0;
-    padding: 2px;
-  }
-  .colors.disabled .swatch {
-    opacity: 0.2;
+    flex-direction: column;
+    gap: 8px;
   }
   .small {
     font-size: var(--fs-sm);

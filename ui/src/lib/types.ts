@@ -120,6 +120,13 @@ export interface Meta {
   controllers: string[];
   /** Profile files in the controllers folder that couldn't be read. */
   controller_problems: string[];
+  /** Named colors saved on this computer, for every show. */
+  colors: SavedColor[];
+}
+
+export interface SavedColor {
+  name: string;
+  color: Rgb;
 }
 
 export interface Activity {
@@ -244,4 +251,6 @@ export type Command =
   | { type: 'set_agents'; on: boolean }
   | { type: 'new_agent_token' }
   | { type: 'set_remote'; on: boolean }
-  | { type: 'forget_devices' };
+  | { type: 'forget_devices' }
+  | { type: 'save_color'; name: string; color: Rgb }
+  | { type: 'delete_color'; name: string };

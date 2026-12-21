@@ -273,7 +273,7 @@ fn tools() -> Vec<Value> {
                     "groups": { "type": "array", "items": { "type": "string" }, "description": "Group names from get_show. \"Color lights\" and \"White lights\" also work: the lights that can or can't change color." },
                     "all": { "type": "boolean" },
                     "intensity": { "type": "number", "minimum": 0, "maximum": 100, "description": "Brightness, 0 to 100." },
-                    "color": { "type": "string", "description": "#rrggbb or a name: red, orange, amber, yellow, green, cyan, blue, deep blue, purple, lavender, magenta, pink, white, warm white, cool white." },
+                    "color": { "type": "string", "description": "#rrggbb, the name of a color saved in the app (get_show lists them), or a name: red, orange, amber, yellow, green, cyan, blue, deep blue, purple, lavender, magenta, pink, white, warm white, cool white." },
                     "clear_others": { "type": "boolean", "description": "Turn every light not picked here off." },
                 }),
                 &[],
@@ -483,6 +483,15 @@ fn dark_note(app: &App, index: usize) -> &'static str {
     } else {
         ""
     }
+}
+
+/// A color saved on this computer with this name (any case).
+fn saved_color(app: &App, text: &str) -> Option<Rgb> {
+    let t = text.trim().to_lowercase();
+    app.colors()
+        .iter()
+        .find(|c| c.name.to_lowercase() == t)
+        .map(|c| c.color)
 }
 
 /// Read a color: `#rrggbb`, `#rgb` or a common lighting name.
@@ -869,6 +878,7 @@ fn get_show(app: &App) -> String {
         "show_mode": inner.inhibitor.is_some(),
         "lights": lights,
         "groups": groups,
+        "saved_colors": app.colors().iter().map(|c| json!({ "name": c.name, "color": hex(c.color) })).collect::<Vec<_>>(),
         "cues": cues,
         "current_cue": state.current.map(|i| i + 1),
         "default_fade": show.settings.default_fade,
@@ -925,7 +935,9 @@ fn set_lights(app: &App, args: &Value) -> Result<String, String> {
     if intensity.is_some_and(|i| !(0.0..=100.0).contains(&i)) {
         return Err("intensity is 0 to 100".into());
     }
-    let color = s(args, "color").map(parse_color).transpose()?;
+    let color = s(args, "color")
+        .map(|text| saved_color(app, text).map_or_else(|| parse_color(text), Ok))
+        .transpose()?;
     if intensity.is_none() && color.is_none() {
         return Err("give an intensity, a color, or both".into());
     }

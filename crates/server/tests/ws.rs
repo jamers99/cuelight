@@ -345,3 +345,50 @@ async fn remembers_the_output_after_a_restart() {
     drop(ws);
     running.shutdown().await;
 }
+
+#[tokio::test]
+async fn saved_colors_are_shared_and_kept() {
+    let data = temp_dir("colors");
+    let running = server::start(config(&data)).await.unwrap();
+    let mut ws = connect(&format!("ws://{}/ws", running.addr)).await;
+    let st = next_of(&mut ws, "state").await;
+    assert_eq!(st["meta"]["colors"], json!([]));
+
+    send(
+        &mut ws,
+        json!({"type":"save_color","name":"Candle","color":{"r":255,"g":128,"b":0}}),
+    )
+    .await;
+    send(
+        &mut ws,
+        json!({"type":"save_color","name":"Sky","color":{"r":0,"g":120,"b":255}}),
+    )
+    .await;
+    state_where(&mut ws, |v| {
+        v["meta"]["colors"].as_array().unwrap().len() == 2
+    })
+    .await;
+    send(&mut ws, json!({"type":"delete_color","name":"sky"})).await;
+    send(
+        &mut ws,
+        json!({"type":"save_color","name":"  ","color":{"r":0,"g":0,"b":0}}),
+    )
+    .await;
+    let err = next_of(&mut ws, "error").await;
+    assert!(err["message"].as_str().unwrap().contains("name"));
+
+    // A new show still has them, and so does the next start.
+    send(&mut ws, json!({"type":"new_show","name":"Easter"})).await;
+    state_where(&mut ws, |v| v["meta"]["show_file"] == "Easter").await;
+    running.shutdown().await;
+
+    let running = server::start(config(&data)).await.unwrap();
+    let mut ws = connect(&format!("ws://{}/ws", running.addr)).await;
+    let st = next_of(&mut ws, "state").await;
+    assert_eq!(
+        st["meta"]["colors"],
+        json!([{"name":"Candle","color":{"r":255,"g":128,"b":0}}])
+    );
+    running.shutdown().await;
+    let _ = std::fs::remove_dir_all(data);
+}

@@ -8,6 +8,7 @@
 mod access;
 mod agents;
 pub mod cli;
+pub mod colors;
 pub mod output;
 mod remote;
 mod showmode;
@@ -133,6 +134,8 @@ pub struct Meta {
     pub controllers: Vec<String>,
     /// Profile files in the controllers folder that couldn't be read.
     pub controller_problems: Vec<String>,
+    /// Named colors saved on this computer, for every show.
+    pub colors: Vec<colors::SavedColor>,
 }
 
 pub(crate) struct Inner {
@@ -175,6 +178,8 @@ pub(crate) struct App {
     pub profile_problems: Vec<String>,
     /// Set when the server stops, so background threads finish.
     pub closed: AtomicBool,
+    /// Named colors saved on this computer (kept in the settings).
+    pub colors: Mutex<Vec<colors::SavedColor>>,
 }
 
 impl App {
@@ -185,6 +190,21 @@ impl App {
     pub fn lock(&self) -> MutexGuard<'_, Inner> {
         // A panic while holding the lock shouldn't stop the show.
         self.inner.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    pub fn colors(&self) -> MutexGuard<'_, Vec<colors::SavedColor>> {
+        self.colors.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Change the saved colors and write them to the settings.
+    pub(crate) fn edit_colors(
+        &self,
+        f: impl FnOnce(&mut Vec<colors::SavedColor>) -> Result<(), String>,
+    ) -> Result<(), String> {
+        let mut list = self.colors();
+        f(&mut list)?;
+        self.remember("colors", serde_json::json!(*list));
+        Ok(())
     }
 
     pub fn bump(&self) {
@@ -263,6 +283,7 @@ impl App {
             controller: connected.as_ref().map(|p| p.name.clone()),
             controllers: self.profiles.iter().map(|p| p.name.clone()).collect(),
             controller_problems: self.profile_problems.clone(),
+            colors: self.colors().clone(),
         }
     }
 
@@ -475,6 +496,7 @@ pub async fn start(config: Config) -> std::io::Result<Running> {
         profiles,
         profile_problems,
         closed: AtomicBool::new(false),
+        colors: Mutex::new(Vec::new()),
     };
     {
         let saved = dirs_probe.read_settings();
@@ -483,6 +505,7 @@ pub async fn start(config: Config) -> std::io::Result<Running> {
             dirs_probe.remember("agent_token", loaded.agent_token.clone().into());
         }
         *dirs_probe.access() = loaded;
+        *dirs_probe.colors() = colors::load(&saved);
     }
     let app_dirs = AppDirs {
         resume: dirs_probe.resume_path(),
