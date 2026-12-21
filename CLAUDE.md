@@ -35,6 +35,14 @@ Decisions made while building, beyond the plan:
   keep the current name, so it never drifts from the file name.
   File → Open shows folder (laptop only) opens `<data dir>/shows` with
   `xdg-open`, `open` or `explorer`.
+  Each show in File → Open has a trash icon (laptop only, not in show
+  mode). It never really deletes: it renames the file to `name.json.bak`
+  (`name (2).json.bak` if that's taken), and its numbered backups to
+  `name.json.bak.bak1` and so on, so a new show of that name never mixes
+  them up. Deleting the open show saves it first, then opens the first other
+  show that loads, or a new "My show" with the same lights if none is left.
+  Open and delete both update `last_show`, so a clean restart never brings
+  a deleted show back empty.
 - Show mode and the focused window take the same lock (`showmode.rs`): an
   idle-only `systemd-inhibit` (not sleep), which ends with the app even on a
   crash. The window app holds it while it has focus and lets go 5 s after

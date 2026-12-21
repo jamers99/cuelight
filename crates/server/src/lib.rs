@@ -281,6 +281,96 @@ impl App {
         self.save(inner, false)
     }
 
+    /// "Delete" a show from the Open list: its file becomes `name.json.bak`
+    /// (left out of the list, and easy to bring back by renaming), and its
+    /// backups go with it as `name.json.bak.bak1` and so on, so a new show
+    /// of the same name never mixes them up. If it's the open show, the
+    /// first other show opens, or a new one with the same lights if there's
+    /// none.
+    pub fn delete_show(&self, inner: &mut Inner, name: &str) -> Result<(), String> {
+        if inner.inhibitor.is_some() {
+            return Err("turn off show mode to delete a show".into());
+        }
+        let old_path = self.show_path_for(name)?;
+        // The same file, however `--show` spelled it (or the case it used,
+        // on Windows and macOS).
+        let open = old_path == inner.show_path
+            || std::fs::canonicalize(&old_path)
+                .ok()
+                .is_some_and(|p| std::fs::canonicalize(&inner.show_path).ok() == Some(p));
+        if !open && !old_path.exists() {
+            return Err(format!("there's no show called \"{}\"", name.trim()));
+        }
+        // Keep the latest changes in the file that's set aside.
+        if open && inner.dirty {
+            self.save(inner, false)?;
+        }
+        if old_path.exists() {
+            let stem = old_path
+                .file_stem()
+                .map(|s| s.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            let bak = (1..)
+                .map(|i| match i {
+                    1 => format!("{stem}.json.bak"),
+                    i => format!("{stem} ({i}).json.bak"),
+                })
+                .map(|name| old_path.with_file_name(name))
+                .find(|p| !p.exists())
+                .expect("a free name");
+            std::fs::rename(&old_path, &bak)
+                .map_err(|e| format!("Couldn't delete the show: {e}"))?;
+            for n in 1..=showfile::BACKUPS {
+                let from = showfile::backup_path(&old_path, n);
+                if from.exists() {
+                    let _ = std::fs::rename(&from, showfile::backup_path(&bak, n));
+                }
+            }
+        }
+        if !open {
+            // The next start mustn't bring it back as an empty show.
+            self.remember_last_show(&inner.show_path);
+            return Ok(());
+        }
+
+        // Open the first other show that loads.
+        let next = self.list_shows().into_iter().find_map(|name| {
+            let path = self.show_path_for(&name).ok()?;
+            Some((showfile::load(&path).ok()?, path))
+        });
+        inner.dirty = false;
+        inner.saved_once = false;
+        inner.resumed = None;
+        inner.resume_written = None;
+        match next {
+            Some((show, path)) => {
+                inner.session.replace_show(show);
+                inner.show_path = path;
+                self.remember_last_show(&inner.show_path);
+            }
+            None => {
+                // Nothing left: a new show on the same stage.
+                let path = (1..)
+                    .map(|i| match i {
+                        1 => "My show".to_string(),
+                        i => format!("My show {i}"),
+                    })
+                    .map(|name| self.shows_dir().join(format!("{name}.json")))
+                    .find(|p| !p.exists())
+                    .expect("a free name");
+                let name = path.file_stem().unwrap().to_string_lossy().into_owned();
+                let mut show = Show::empty(&name);
+                show.lights = inner.session.show.lights.clone();
+                inner.session.replace_show(show);
+                inner.show_path = path;
+                // Unsaved until it is, so autosave tries again if this fails.
+                inner.dirty = true;
+                self.save(inner, true)?;
+            }
+        }
+        Ok(())
+    }
+
     /// Show the shows folder in the system's file manager.
     pub fn open_shows_folder(&self) -> Result<(), String> {
         let dir = self.shows_dir();
