@@ -3,30 +3,40 @@
 (`CLAUDE.md` just imports this file.)
 
 This repo is James's own lighting app for a church theatre rig (six lights, one
-ENTTEC DMX USB Pro, Linux laptop running Omarchy/Arch). Read `docs/PLAN.md`
-before starting work: it has the stack, the core model, playback rules,
-show-day safety rules and the ordered first-version steps. It started as a copy
-of a Claude Doc, but that doc is archived and out of date: this file is the plan
-now, so keep it up to date when decisions change.
+ENTTEC DMX USB Pro, Linux laptop running Omarchy/Arch). `docs/NEXT.md` is the
+plan: what's changing next, in order, and what still needs trying. Read it
+before starting work, and take things out of it as they're done.
+The original plan (`docs/PLAN.md`) is built and was deleted on Dec 22, 2026;
+it's in the git history if you need the reasoning.
 
 ## Where things stand
 
-The first version (steps 1 to 7 of the plan) is built and pushed, and so are
-step 8 (agent control over MCP, for setup), step 9 (fixture setup and the
-phone and tablet remote with a QR code), step 10 (the calmer design pass) and
-step 11 (installers that open the firewall port: now mise plus
-`cuelight install` on Linux, NSIS on Windows).
-Step 12 (groups for older shows) is on hold: James finds shift-click and
-All colors / All white enough for now. After that came the APC mini mk2 pads
-and faders (from the plan's "later" list), not yet tried with a real one, and
-step 13: inputs and outputs as plug-ins (controller profile files, output
+Built: the engine, simulator and ENTTEC output, scenes and cues, show files,
+the Tauri window, agent control over MCP (for setup), fixture setup, the phone
+and tablet remote with a QR code, the lighting-desk design, installers (mise
+plus `cuelight install` on Linux, NSIS on Windows), APC mini mk2 pads and
+faders, and inputs and outputs as plug-ins (controller profile files, output
 plug-ins, the separate on-screen controller).
-Not yet tried on a real phone or with a real Claude Code client. Not yet tried
-on the real box: the ENTTEC output, whether the Pro holds its last look while
-the app restarts, the EVE F-50Z fixture file (written from the manual, marked
-unverified), and show mode's screen lock on Omarchy (`systemd-inhibit`).
+Confirmed on the real gear (Dec 22, 2026): the ENTTEC output, reconnecting
+after an unplug, the Pro holding its look while the app restarts, the EVE
+F-50Z, the phone remote, and a real release through mise. The EVE's strobe and
+dimmer speed ranges are still guesses (see its fixture file).
+Not yet tried: a real Claude Code client, a real Windows install, and the APC
+mini mk2. James may only use it for fading by hand (`docs/NEXT.md`), so don't
+build more for it unasked.
 
-Decisions made while building, beyond the plan:
+Playback rules:
+
+- GO during a fade starts the next fade from wherever the lights are now.
+- Back fades to the previous cue using its own set time.
+- Blackout and master are a mask on the output: fades keep running underneath.
+- Live changes are temporary and clear on the next GO unless saved to a cue.
+- Lights fading up from dark jump to their new color first.
+- Fades go by the clock, never by counting ticks.
+- Fixture channels get safe defaults, not just zero (strobe open, the light's
+  own dimmer smoothing off so it doesn't fight the fades).
+
+Decisions made while building:
 
 - After a crash the app resumes at the same cue with no fade on its own (a
   resume file in the data dir is removed on clean exit), and offers "fade out
@@ -50,10 +60,12 @@ Decisions made while building, beyond the plan:
   a deleted show back empty.
 - Show mode and the focused window take the same lock (`showmode.rs`): an
   idle-only `systemd-inhibit` (not sleep), which ends with the app even on a
-  crash. The window app holds it while it has focus and lets go 5 s after
+  crash. Omarchy 4.6 ignores it (tested Dec 21, 2026): its idle service only
+  honours `org.freedesktop.ScreenSaver` Inhibit on D-Bus. See `docs/NEXT.md`. The window app holds it while it has focus and lets go 5 s after
   losing it (`crates/app/src/screen_on.rs`).
 - Every cue stores the whole look; lights not in a cue's scene are off.
-- Each show file holds its own lights (no shared rig yet, see PLAN.md). A
+- Each show file holds its own lights (no shared rig: scenes store levels
+  per light, so changing one would quietly change older shows' cues). A
   first run has an empty stage; `Show::church_rig` is test data only, and
   the browser tests copy `ui/tests/church-rig.json` in as "My show". New
   show copies the open show's lights unless `keep_lights` is false. If the
@@ -68,8 +80,8 @@ Decisions made while building, beyond the plan:
 - Joined phones and tablets keep their screen on (`ui/src/lib/keepAwake.ts`).
   Browsers only offer the Screen Wake Lock API on https or localhost, so on
   the LAN's plain http it plays a tiny silent looping video instead
-  (`ui/public/keep-awake.*`, the NoSleep.js trick), started by a tap. Not yet
-  tried on a real phone.
+  (`ui/public/keep-awake.*`, the NoSleep.js trick), started by a tap.
+  It doesn't work on James's phone and is to be removed (`docs/NEXT.md`).
 - The phone layout has two tabs: Run (playback and the cue list) and Stage.
 - Where the cue list isn't editable (show mode, phones), tapping anywhere on
   a cue's row goes to it; while editing, only the number does.
@@ -114,7 +126,8 @@ or phones, so the udev rule and firewall step are in place.
   is a step in the cue list that plays a scene with a fade time. Use these terms
   in code and UI.
 - Beginner first: fewer, clearer controls beat more options. Don't bring back
-  QLC+ ideas the plan lists under "Skip".
+  QLC+'s functions, virtual console, RGB matrices, EFX, scripts, music
+  timelines or 3D view. One universe, and no Open DMX support.
 - Show-day safety matters more than features: never go dark on its own after a
   crash, debounce GO, keep the screen from locking in show mode.
 - QLC+ (Apache 2.0) is reference only. If you port code or fixture files from
@@ -143,8 +156,8 @@ Packaging and releases:
   names plus `SHA256SUMS`. Run by hand, it builds and checks without
   attaching. `ci.yml` (tests, browser tests, a Linux build of the app) runs on
   every push. No macOS build.
-- Not yet tried: a real release through mise, a real Windows install, the
-  hint wording on Windows and Mac, the phone remote on a real phone.
+- Not yet tried: a real Windows install, and the hint wording on Windows and
+  Mac.
 
 Inputs and outputs (modeled on QLC+: code plugins for outputs, profile
 files for controllers):

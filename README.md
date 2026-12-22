@@ -2,7 +2,7 @@
 
 A simple lighting app for a small theatre rig. It drives an ENTTEC DMX USB Pro
 and has a stage simulator, so shows can be built at home without the lights.
-The plan is in [docs/PLAN.md](docs/PLAN.md).
+What's coming next is in [docs/NEXT.md](docs/NEXT.md).
 
 ## Getting started
 
