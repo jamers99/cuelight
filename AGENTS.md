@@ -91,11 +91,13 @@ Decisions made while building:
 - Phones join over the LAN with a 6-digit code (cookie `lights_remote`, locks
   after 20 wrong codes). Only the laptop can switch output or change agent or remote
   settings. The server checks the Host header on both listeners.
-- Joined phones and tablets keep their screen on (`ui/src/lib/keepAwake.ts`).
-  Browsers only offer the Screen Wake Lock API on https or localhost, so on
-  the LAN's plain http it plays a tiny silent looping video instead
-  (`ui/public/keep-awake.*`, the NoSleep.js trick), started by a tap.
-  It doesn't work on James's phone and is to be removed (`docs/NEXT.md`).
+- Joined phones and tablets sleep as usual: the app doesn't try to keep
+  their screen on. To keep one on, set the screen timeout in the phone's own
+  settings. (A hidden looping video, the NoSleep.js trick, was tried for
+  plain-http pages and didn't work on James's phone; removed Dec 2026.)
+- Phones and tablets have the same Program / Show switch as the laptop
+  (`ModeSwitch.svelte`). Leaving show mode from a phone or tablet asks first,
+  with Cancel focused; the laptop switches straight away.
 - The phone layout has two tabs: Run (playback and the cue list) and Stage.
 - Where the cue list isn't editable (show mode, phones), tapping anywhere on
   a cue's row goes to it; while editing, only the number does.
