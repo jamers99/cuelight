@@ -275,6 +275,31 @@ fn server_command(app: &Arc<App>, cmd: ServerCommand) -> Result<(), String> {
             });
         }
         ServerCommand::OpenShowsFolder => return app.open_shows_folder(),
+        ServerCommand::SetShowMode { on } => {
+            // Taking or letting go of the lock waits on systemd and D-Bus,
+            // so it's done without the engine lock, or playback would stall.
+            let old = if on {
+                if app.lock().inhibitor.is_some() {
+                    return Ok(());
+                }
+                let new = Inhibitor::start().unwrap_or_else(|e| {
+                    // Show mode still works; the screens warn that the
+                    // laptop may lock.
+                    eprintln!("Couldn't keep the screen on in show mode: {e}");
+                    Inhibitor::none()
+                });
+                let mut inner = app.lock();
+                match inner.inhibitor {
+                    // Turned on twice at once: keep the first.
+                    Some(_) => Some(new),
+                    None => inner.inhibitor.replace(new),
+                }
+            } else {
+                app.lock().inhibitor.take()
+            };
+            drop(old);
+            return Ok(());
+        }
         _ => {}
     }
     let mut inner = app.lock();
@@ -285,7 +310,8 @@ fn server_command(app: &Arc<App>, cmd: ServerCommand) -> Result<(), String> {
         | ServerCommand::ForgetDevices
         | ServerCommand::SaveColor { .. }
         | ServerCommand::DeleteColor { .. }
-        | ServerCommand::OpenShowsFolder => Ok(()),
+        | ServerCommand::OpenShowsFolder
+        | ServerCommand::SetShowMode { .. } => Ok(()),
         ServerCommand::Save => app.save(&mut inner, true),
         ServerCommand::SaveAs { name } => {
             let path = app.show_path_for(&name)?;
@@ -345,19 +371,6 @@ fn server_command(app: &Arc<App>, cmd: ServerCommand) -> Result<(), String> {
                 inner.output = open_output(output, port);
             }
             app.remember_output(output);
-            Ok(())
-        }
-        ServerCommand::SetShowMode { on } => {
-            if on && inner.inhibitor.is_none() {
-                inner.inhibitor = Some(Inhibitor::start().unwrap_or_else(|e| {
-                    // Show mode still works; the screens warn that the
-                    // laptop may lock.
-                    eprintln!("Couldn't keep the screen on in show mode: {e}");
-                    Inhibitor::none()
-                }));
-            } else if !on {
-                inner.inhibitor = None;
-            }
             Ok(())
         }
         ServerCommand::DismissResumed => {
