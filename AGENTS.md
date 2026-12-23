@@ -58,11 +58,16 @@ Decisions made while building:
   show that loads, or a new "My show" with the same lights if none is left.
   Open and delete both update `last_show`, so a clean restart never brings
   a deleted show back empty.
-- Show mode and the focused window take the same lock (`showmode.rs`): an
-  idle-only `systemd-inhibit` (not sleep), which ends with the app even on a
-  crash. Omarchy 4.6 ignores it (tested Dec 21, 2026): its idle service only
-  honours `org.freedesktop.ScreenSaver` Inhibit on D-Bus. See `docs/NEXT.md`. The window app holds it while it has focus and lets go 5 s after
-  losing it (`crates/app/src/screen_on.rs`).
+- Show mode and the focused window take the same lock (`showmode.rs`), which
+  is two locks: an idle-only `systemd-inhibit` (not sleep), and on Linux an
+  `org.freedesktop.ScreenSaver` Inhibit on the session D-Bus (zbus, held on
+  our own connection), since Omarchy 4.6's idle service only honours that one
+  (tested Dec 21, 2026). Both end with the app even on a crash. Either one
+  working is enough; when a lock is wanted and neither could be taken, meta's
+  `awake_problem` puts a calm banner on the laptop. The window app holds it
+  while it has focus and lets go 5 s after losing it
+  (`crates/app/src/screen_on.rs`), and on Linux tells the server whether it's
+  held through `Running::awake_reporter`, so program mode warns too.
 - Every cue stores the whole look; lights not in a cue's scene are off.
 - Each show file holds its own lights (no shared rig: scenes store levels
   per light, so changing one would quietly change older shows' cues). A

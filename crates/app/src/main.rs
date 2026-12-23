@@ -58,12 +58,12 @@ fn main() -> std::process::ExitCode {
             }
         })
         .setup(|app| {
-            app.manage(ScreenOn::start());
             let config = Config::default();
             let port = config.port;
             let builder = match tauri::async_runtime::block_on(server::start(config)) {
                 Ok(running) => {
                     let url = running.url().parse().expect("server url");
+                    app.manage(ScreenOn::start(Some(running.awake_reporter())));
                     app.manage(Server(Mutex::new(Some(running))));
                     WebviewWindowBuilder::new(app, "main", WebviewUrl::External(url))
                 }
@@ -77,6 +77,7 @@ fn main() -> std::process::ExitCode {
                         format!("The lights couldn't start: {e}")
                     };
                     eprintln!("{why}");
+                    app.manage(ScreenOn::start(None));
                     app.manage(Server(Mutex::new(None)));
                     let js = format!("document.body.textContent = {};", serde_json_string(&why));
                     WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
