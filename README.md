@@ -42,9 +42,12 @@ stage never drops to dark.
 
 Press **Connect** and turn on **Phones and tablets**. On the same Wi-Fi, scan
 the QR code or open the address and type the 6-digit code. Phones can run cues,
-set lights and black out; only the laptop can switch the output or change
-settings. **Forget them** sends everyone away. On Windows, Wi-Fi marked Public
-still blocks phones.
+set lights, black out and switch show mode on and off (turning it off asks
+first); only the laptop can switch the output or change settings. **Forget
+them** sends everyone away. On Windows, Wi-Fi marked Public still blocks phones.
+
+A phone's screen sleeps as usual. To keep it on during a show, lengthen the
+screen timeout in the phone's own settings.
 
 ## Controllers (APC mini mk2)
 

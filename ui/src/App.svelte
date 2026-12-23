@@ -14,7 +14,6 @@
   import ConnectPanel from './lib/ConnectPanel.svelte';
   import JoinScreen from './lib/JoinScreen.svelte';
   import PhoneLayout from './lib/PhoneLayout.svelte';
-  import { keepAwake } from './lib/keepAwake';
   import Dialog from './lib/Dialog.svelte';
   import EmptyStage from './lib/EmptyStage.svelte';
 
@@ -35,11 +34,6 @@
   });
 
   onMount(() => conn.start());
-
-  // A phone or tablet running the show keeps its screen on.
-  $effect(() => {
-    if (conn.remote && !conn.needsCode) return keepAwake();
-  });
 
   const isSpace = (e: KeyboardEvent) => e.key === ' ' || e.code === 'Space';
 
