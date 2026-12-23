@@ -3,11 +3,10 @@
 (`CLAUDE.md` just imports this file.)
 
 This repo is James's own lighting app for a church theatre rig (six lights, one
-ENTTEC DMX USB Pro, Linux laptop running Omarchy/Arch). `docs/NEXT.md` is the
-plan: what's changing next, in order, and what still needs trying. Read it
-before starting work, and take things out of it as they're done.
-The original plan (`docs/PLAN.md`) is built and was deleted on Dec 22, 2026;
-it's in the git history if you need the reasoning.
+ENTTEC DMX USB Pro, Linux laptop running Omarchy/Arch). What's next is in the
+repo's GitHub issues. The original plan (`docs/PLAN.md`, deleted Dec 22, 2026)
+and the list of changes from practice (`docs/NEXT.md`, deleted Dec 23, 2026)
+are built and in the git history if you need the reasoning.
 
 ## Where things stand
 
@@ -21,9 +20,10 @@ Confirmed on the real gear (Dec 22, 2026): the ENTTEC output, reconnecting
 after an unplug, the Pro holding its look while the app restarts, the EVE
 F-50Z, the phone remote, and a real release through mise. The EVE's strobe and
 dimmer speed ranges are still guesses (see its fixture file).
-Not yet tried: a real Claude Code client, a real Windows install, and the APC
-mini mk2. James may only use it for fading by hand (`docs/NEXT.md`), so don't
-build more for it unasked.
+Not yet tried: a real Claude Code client, a real Windows install, the APC
+mini mk2, and whether Omarchy honours the new ScreenSaver lock in show mode.
+James may only use the APC for fading by hand (issue #4), so don't build more
+for it unasked.
 
 Playback rules:
 
