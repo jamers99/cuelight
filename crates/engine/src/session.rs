@@ -465,6 +465,11 @@ impl Session {
                 if seconds.is_some_and(|f| !f.is_finite() || !(0.0..=600.0).contains(&f)) {
                     return bad("fade time must be between 0 and 600 seconds");
                 }
+                if seconds == self.fade_override {
+                    // Tapping the time that's already lit (or a second screen
+                    // sending the same) mustn't stretch a running fade.
+                    return Ok(done);
+                }
                 self.fade_override = seconds;
                 // Off lets running fades carry on as they were.
                 if let Some(seconds) = seconds {
@@ -1183,6 +1188,20 @@ mod tests {
         assert!((fade.progress - 2.0 / 3.0).abs() < 1e-5);
         assert!(s.fading(20.9));
         assert_eq!(fresnel(&s, 21.0), 0.8);
+    }
+
+    #[test]
+    fn picking_the_same_time_again_leaves_a_fade_alone() {
+        let mut s = session();
+        two_cues(&mut s);
+        goto(&mut s, 0, 0.0);
+        set_override(&mut s, Some(10.0), 0.0);
+        s.apply(Command::Go, 10.0).unwrap();
+        set_override(&mut s, Some(10.0), 15.0);
+        // Still halfway at 15 s and done at 20 s, not stretched to 25 s.
+        assert!((fresnel(&s, 15.0) - 0.4).abs() < 1e-5);
+        assert_eq!(fresnel(&s, 20.0), 0.8);
+        assert!(!s.fading(20.0));
     }
 
     #[test]
