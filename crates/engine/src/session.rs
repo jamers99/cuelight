@@ -201,6 +201,16 @@ impl Mask {
         let t = ((now - self.start) / self.duration).clamp(0.0, 1.0) as f32;
         self.from + (to - self.from) * t
     }
+
+    /// Start again from wherever it is now, taking `seconds` to finish.
+    /// Read before `blackout` changes, so the fade starts where it is.
+    fn restart(&self, blackout: bool, seconds: f32, now: f64) -> Mask {
+        Mask {
+            from: self.level(blackout, now),
+            start: now,
+            duration: seconds as f64,
+        }
+    }
 }
 
 pub struct Session {
@@ -405,10 +415,13 @@ impl Session {
 
     /// Make cue `index` live after saving into it, dropping live changes
     /// (they're in the cue now) without a visible jump: a running fade
-    /// carries on to the cue's new look in the time it had left.
+    /// carries on to the cue's new look in the time it had left. The fade
+    /// override doesn't apply: nobody started a new fade.
     fn settle_on(&mut self, index: usize, now: f64) {
         let remaining = self.playback.fade_status(now).map_or(0.0, |f| f.remaining);
-        self.fade_to(Some(index), remaining, now);
+        let from = self.look(now);
+        self.live.clear();
+        self.playback.goto(Some(index), from, remaining, now);
     }
 
     pub fn apply(&mut self, cmd: Command, now: f64) -> Result<Outcome, String> {
@@ -471,11 +484,8 @@ impl Session {
             }
             Command::SetBlackout { on } => {
                 if on != self.blackout {
-                    self.mask = Mask {
-                        from: self.mask.level(self.blackout, now),
-                        start: now,
-                        duration: self.fade_override.unwrap_or(0.0) as f64,
-                    };
+                    let seconds = self.fade_override.unwrap_or(0.0);
+                    self.mask = self.mask.restart(self.blackout, seconds, now);
                     self.blackout = on;
                 }
                 Ok(done)
@@ -493,11 +503,7 @@ impl Session {
                 // Off lets running fades carry on as they were.
                 if let Some(seconds) = seconds {
                     self.playback.retime(seconds, now);
-                    self.mask = Mask {
-                        from: self.mask.level(self.blackout, now),
-                        start: now,
-                        duration: seconds as f64,
-                    };
+                    self.mask = self.mask.restart(self.blackout, seconds, now);
                 }
                 Ok(done)
             }
@@ -1172,6 +1178,30 @@ mod tests {
         assert!((s.look(21.5)["fresnel-l"].intensity - 0.4).abs() < 1e-5);
         assert_eq!(s.look(21.5)["q12-rr"].intensity, 1.0);
         assert!((s.look(23.0)["fresnel-l"].intensity - 0.8).abs() < 1e-5);
+    }
+
+    #[test]
+    fn saving_into_the_live_cue_ignores_the_fade_override() {
+        let mut s = session();
+        halfway_through_a_fade(&mut s);
+        // 10s picked mid-fade: the rest of the fade takes 10 s, so 6 s are
+        // left at 25.5 s.
+        s.apply(
+            Command::SetFadeOverride {
+                seconds: Some(10.0),
+            },
+            21.5,
+        )
+        .unwrap();
+        let left = s.playback.fade_status(25.5).unwrap().remaining;
+        assert!((left - 6.0).abs() < 1e-3);
+        // Saving into the live cue carries on in the time left, not 10 s more.
+        s.apply(Command::UpdateCue { index: 1 }, 25.5).unwrap();
+        assert!((s.playback.fade_status(25.5).unwrap().remaining - left).abs() < 1e-3);
+        // With nothing fading, saving starts no fade.
+        assert!(!s.fading(32.0));
+        s.apply(Command::UpdateCue { index: 1 }, 32.0).unwrap();
+        assert!(!s.fading(32.0));
     }
 
     #[test]

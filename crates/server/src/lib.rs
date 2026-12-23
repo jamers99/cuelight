@@ -911,7 +911,10 @@ async fn run(
     if inner.dirty {
         let _ = app.save(&mut inner, false);
     }
-    inner.inhibitor = None;
+    let inhibitor = inner.inhibitor.take();
+    drop(inner);
+    // Letting go can wait on D-Bus, so not while holding the app lock.
+    drop(inhibitor);
     showfile::clear_resume(&app.resume_path());
     // Leave the lights as they are: the ENTTEC holds the last look.
 }

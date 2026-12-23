@@ -289,10 +289,12 @@ fn server_command(app: &Arc<App>, cmd: ServerCommand) -> Result<(), String> {
                     Inhibitor::none()
                 });
                 let mut inner = app.lock();
-                match inner.inhibitor {
+                if inner.inhibitor.is_some() {
                     // Turned on twice at once: keep the first.
-                    Some(_) => Some(new),
-                    None => inner.inhibitor.replace(new),
+                    Some(new)
+                } else {
+                    inner.inhibitor = Some(new);
+                    None
                 }
             } else {
                 app.lock().inhibitor.take()
