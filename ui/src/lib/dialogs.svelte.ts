@@ -9,6 +9,8 @@ export interface DialogRequest {
   placeholder?: string;
   ok: string;
   danger?: boolean;
+  /** Cancel has the focus to start with, so a stray Enter or Space does nothing. */
+  cancelFirst?: boolean;
   /** A checkbox under the text box, and whether it starts ticked. */
   check?: { label: string; value: boolean };
   resolve: (answer: string | null, checked: boolean) => void;
@@ -52,7 +54,7 @@ class Dialogs {
     });
   }
 
-  confirm(title: string, opts: { body?: string; ok?: string; danger?: boolean } = {}) {
+  confirm(title: string, opts: { body?: string; ok?: string; danger?: boolean; cancelFirst?: boolean } = {}) {
     return new Promise<boolean>((resolve) => {
       this.#show({
         kind: 'confirm',
@@ -60,6 +62,7 @@ class Dialogs {
         body: opts.body,
         ok: opts.ok ?? 'OK',
         danger: opts.danger,
+        cancelFirst: opts.cancelFirst,
         resolve: (a) => resolve(a !== null),
       });
     });

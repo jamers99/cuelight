@@ -52,11 +52,11 @@
         {/if}
       {/if}
       <div class="buttons">
-        <button type="button" class="quiet" onclick={() => dialogs.finish(null)}>Cancel</button>
+        <button type="button" class="quiet" onclick={() => dialogs.finish(null)} {@attach req.cancelFirst ? focus : null}>Cancel</button>
         {#if req.kind === 'ask'}
           <button type="submit" class="primary">{req.ok}</button>
         {:else}
-          <button type="submit" class={req.danger ? 'solid-danger' : 'primary'} {@attach focus}>{req.ok}</button>
+          <button type="submit" class={req.danger ? 'solid-danger' : 'primary'} {@attach req.cancelFirst ? null : focus}>{req.ok}</button>
         {/if}
       </div>
     </form>

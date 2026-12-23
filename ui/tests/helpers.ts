@@ -19,8 +19,9 @@ export async function freshShow(page: Page, label: string) {
           const msg = JSON.parse(ev.data);
           if (done || msg.type !== 'state') return;
           done = true;
-          // Master and blackout are live controls, not part of the show, so
-          // reset them too.
+          // Show mode, master and blackout aren't part of the show, so reset
+          // them too.
+          ws.send(JSON.stringify({ type: 'set_show_mode', on: false }));
           ws.send(JSON.stringify({ type: 'open', name: 'My show' }));
           ws.send(JSON.stringify({ type: 'new_show', name }));
           ws.send(JSON.stringify({ type: 'set_master', value: 1 }));

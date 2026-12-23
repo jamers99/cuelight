@@ -547,6 +547,11 @@ async fn phones_join_with_the_code() {
     assert!(st["meta"]["remote"]["join_code"].is_null());
     send(&mut phone, json!({"type": "set_master", "value": 0.5})).await;
     state_where(&mut laptop, |v| v["state"]["master"] == 0.5).await;
+    // It can switch show mode on and off.
+    send(&mut phone, json!({"type": "set_show_mode", "on": true})).await;
+    state_where(&mut laptop, |v| v["meta"]["show_mode"] == true).await;
+    send(&mut phone, json!({"type": "set_show_mode", "on": false})).await;
+    state_where(&mut laptop, |v| v["meta"]["show_mode"] == false).await;
     send(&mut phone, json!({"type": "set_agents", "on": true})).await;
     let err = next_of(&mut phone, "error").await;
     assert!(err["message"].as_str().unwrap().contains("only the laptop"));
