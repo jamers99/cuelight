@@ -349,21 +349,14 @@ fn server_command(app: &Arc<App>, cmd: ServerCommand) -> Result<(), String> {
         }
         ServerCommand::SetShowMode { on } => {
             if on && inner.inhibitor.is_none() {
-                match Inhibitor::start() {
-                    Ok(i) => {
-                        inner.inhibitor = Some(i);
-                        inner.show_mode_problem = None;
-                    }
-                    Err(e) => {
-                        // Show mode still works; the screen just might lock.
-                        inner.inhibitor = Some(Inhibitor::none());
-                        inner.show_mode_problem =
-                            Some(format!("Couldn't stop the screen from locking: {e}"));
-                    }
-                }
+                inner.inhibitor = Some(Inhibitor::start().unwrap_or_else(|e| {
+                    // Show mode still works; the screens warn that the
+                    // laptop may lock.
+                    eprintln!("Couldn't keep the screen on in show mode: {e}");
+                    Inhibitor::none()
+                }));
             } else if !on {
                 inner.inhibitor = None;
-                inner.show_mode_problem = None;
             }
             Ok(())
         }
