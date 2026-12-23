@@ -194,6 +194,45 @@ async fn record_go_and_see_it_on_the_stage() {
 }
 
 #[tokio::test]
+async fn fade_override_slows_blackout_and_starts_off() {
+    let data = temp_dir("override");
+    let running = server::start(config(&data)).await.unwrap();
+    let mut ws = connect(&format!("ws://{}/ws", running.addr)).await;
+    let st = next_of(&mut ws, "state").await;
+    assert!(st["state"]["fade_override"].is_null());
+    send(
+        &mut ws,
+        json!({"type":"set_live","lights":["fresnel-l"],"intensity":1.0}),
+    )
+    .await;
+    frame_where(&mut ws, |f| f["dmx"][0] == 255).await;
+
+    // With 10 s picked, blackout fades instead of cutting.
+    send(&mut ws, json!({"type":"set_fade_override","seconds":10})).await;
+    state_where(&mut ws, |v| v["state"]["fade_override"] == 10.0).await;
+    send(&mut ws, json!({"type":"set_blackout","on":true})).await;
+    state_where(&mut ws, |v| v["state"]["blackout"] == true).await;
+    // Partway down: neither full nor dark.
+    frame_where(&mut ws, |f| {
+        (1..255).contains(&f["dmx"][0].as_u64().unwrap())
+    })
+    .await;
+    // Snap finishes it.
+    send(&mut ws, json!({"type":"set_fade_override","seconds":0})).await;
+    frame_where(&mut ws, |f| f["dmx"][0] == 0).await;
+    drop(ws);
+    running.shutdown().await;
+
+    // It's never kept: off again after a restart.
+    let running = server::start(config(&data)).await.unwrap();
+    let mut ws = connect(&format!("ws://{}/ws", running.addr)).await;
+    let st = next_of(&mut ws, "state").await;
+    assert!(st["state"]["fade_override"].is_null());
+    running.shutdown().await;
+    let _ = std::fs::remove_dir_all(data);
+}
+
+#[tokio::test]
 async fn bad_commands_get_a_plain_error() {
     let data = temp_dir("errors");
     let running = server::start(config(&data)).await.unwrap();

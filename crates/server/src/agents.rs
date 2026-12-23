@@ -194,7 +194,7 @@ fn tools() -> Vec<Value> {
         ),
         tool(
             "get_stage",
-            "What's on stage right now: each light's brightness (0-100) and color, the current and next cue, master, blackout and whether a fade is running.",
+            "What's on stage right now: each light's brightness (0-100) and color, the current and next cue, master, blackout, whether a fade is running and the fade override (seconds every fade takes, 0 for a snap, null when off).",
             obj(json!({}), &[]),
             true,
         ),
@@ -327,7 +327,7 @@ fn tools() -> Vec<Value> {
         ),
         tool(
             "go_to_cue",
-            "Show a cue on stage. Snaps straight to it unless fade is given, so it's ready to look at or edit. Use 0 to go dark, before cue 1.",
+            "Show a cue on stage. Snaps straight to it unless fade is given, so it's ready to look at or edit. Use 0 to go dark, before cue 1. While the operator has the fade override on (see get_stage), it takes the override's time instead.",
             obj(
                 json!({ "number": { "type": "integer", "minimum": 0 }, "fade": fade }),
                 &["number"],
@@ -943,6 +943,7 @@ fn get_stage(app: &App) -> String {
         "fading": session.fading(now),
         "master": pct(session.master()),
         "blackout": session.blackout(),
+        "fade_override": session.fade_override(),
         "lights": lights,
     });
     serde_json::to_string_pretty(&out).unwrap_or_default()

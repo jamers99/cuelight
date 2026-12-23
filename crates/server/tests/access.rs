@@ -547,6 +547,14 @@ async fn phones_join_with_the_code() {
     assert!(st["meta"]["remote"]["join_code"].is_null());
     send(&mut phone, json!({"type": "set_master", "value": 0.5})).await;
     state_where(&mut laptop, |v| v["state"]["master"] == 0.5).await;
+    send(
+        &mut phone,
+        json!({"type": "set_fade_override", "seconds": 2}),
+    )
+    .await;
+    state_where(&mut laptop, |v| v["state"]["fade_override"] == 2.0).await;
+    send(&mut phone, json!({"type": "set_fade_override"})).await;
+    state_where(&mut laptop, |v| v["state"]["fade_override"].is_null()).await;
     send(&mut phone, json!({"type": "set_agents", "on": true})).await;
     let err = next_of(&mut phone, "error").await;
     assert!(err["message"].as_str().unwrap().contains("only the laptop"));

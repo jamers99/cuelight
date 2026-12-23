@@ -30,6 +30,15 @@ Playback rules:
 - GO during a fade starts the next fade from wherever the lights are now.
 - Back fades to the previous cue using its own set time.
 - Blackout and master are a mask on the output: fades keep running underneath.
+  Blackout cuts straight to dark and back, unless the fade override is on.
+- The fade override (Off, Snap, 2s, 5s, 10s, by GO) makes every fade take
+  its time: GO, Back, tapping a cue, an agent's go-to-cue with its own time,
+  and Blackout on and off. A cue saved as a 0 s cut takes the override time
+  too. Picking a time mid-fade finishes the rest of that fade (and a fading
+  blackout) in that time from where the lights are; Snap finishes it at once.
+  Turning it Off lets a running fade carry on at its pace. It's live state
+  in the session: not saved, not undoable, off when the app starts. Saved
+  cue times never change.
 - Live changes are temporary and clear on the next GO unless saved to a cue.
 - Lights fading up from dark jump to their new color first.
 - Fades go by the clock, never by counting ticks.
