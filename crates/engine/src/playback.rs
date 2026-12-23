@@ -116,7 +116,9 @@ impl Playback {
         (n < show.cues.len()).then_some(n)
     }
 
-    fn target(&self, show: &Show) -> Look {
+    /// The look the cue list is heading to: the live cue's look (or dark),
+    /// as it will be once any running fade finishes.
+    pub fn target(&self, show: &Show) -> Look {
         match self.current {
             Some(i) if i < show.cues.len() => cue_look(show, i),
             _ => dark(show),

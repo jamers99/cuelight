@@ -52,11 +52,18 @@
         {/if}
       {/if}
       <div class="buttons">
-        <button type="button" class="quiet" onclick={() => dialogs.finish(null)}>Cancel</button>
+        <!-- A question starts on Cancel, so a Space (GO) or Enter out of
+             habit doesn't replace or delete anything. -->
+        <button
+          type="button"
+          class="quiet"
+          onclick={() => dialogs.finish(null)}
+          {@attach req.kind === 'confirm' ? focus : undefined}>Cancel</button
+        >
         {#if req.kind === 'ask'}
           <button type="submit" class="primary">{req.ok}</button>
         {:else}
-          <button type="submit" class={req.danger ? 'solid-danger' : 'primary'} {@attach focus}>{req.ok}</button>
+          <button type="submit" class={req.danger ? 'solid-danger' : 'primary'}>{req.ok}</button>
         {/if}
       </div>
     </form>

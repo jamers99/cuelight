@@ -75,6 +75,51 @@ test('record cues, GO with the space bar, and see the stage follow', async ({ pa
   await expect(now(page)).toContainText('Blue wash');
 });
 
+test('update and delete ask first, starting on Cancel; copy puts a copy below', async ({ page }) => {
+  await recordTwoCues(page);
+  const row = (i: number) => page.locator(`.cues li[data-index="${i}"]`);
+  await row(0).locator('.num').click();
+  await expect(now(page)).toContainText('Blue wash');
+
+  // Update on cue 2's row names it and says cue 1 is live.
+  await row(1).hover();
+  await row(1).getByRole('button', { name: 'Update' }).click();
+  const ask = page.getByRole('dialog', { name: "Replace cue 2, Speaker, with what's on stage?" });
+  await expect(ask).toContainText('Cue 1 is live now.');
+  // Space out of habit presses Cancel, and isn't a GO either.
+  await page.keyboard.press('Space');
+  await expect(ask).toHaveCount(0);
+  await page.waitForTimeout(300);
+  await expect(now(page)).toContainText('Blue wash');
+
+  // Replace really does save it.
+  await row(1).hover();
+  await row(1).getByRole('button', { name: 'Update' }).click();
+  await ask.getByRole('button', { name: 'Replace' }).click();
+  await expect(ask).toHaveCount(0);
+  await row(1).locator('.num').click();
+  await expect(now(page)).toContainText('Speaker');
+  await expectLevel(page, 'q12-ll', 1.0);
+  await expectLevel(page, 'fresnel-l', 0.0);
+
+  // Copy cue 1: the copy goes right below it.
+  await row(0).hover();
+  await row(0).getByRole('button', { name: 'Copy' }).click();
+  await expect(page.locator('.cues li')).toHaveCount(3);
+  await expect(row(1).locator('.name')).toContainText('Blue wash copy');
+  await expect(row(2).locator('.name')).toContainText('Speaker');
+  await expect(now(page)).toContainText('Speaker');
+
+  // Delete starts on Cancel too: Enter keeps the cue.
+  await row(1).hover();
+  await row(1).getByRole('button', { name: 'Delete' }).click();
+  const del = page.getByRole('dialog', { name: 'Delete cue 2?' });
+  await expect(del).toBeVisible();
+  await page.keyboard.press('Enter');
+  await expect(del).toHaveCount(0);
+  await expect(page.locator('.cues li')).toHaveCount(3);
+});
+
 test('master and blackout', async ({ page }) => {
   await recordTwoCues(page);
   await expectLevel(page, 'fresnel-l', 0.5);
