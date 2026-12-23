@@ -14,8 +14,7 @@
 //!   ignores the systemd one). It belongs to our own D-Bus connection, so it
 //!   also ends when the app does, even in a crash. Linux only.
 //!
-//! Either one working is enough. Only when neither does do the screens say
-//! the laptop may lock.
+//! Either one working is enough.
 
 use std::process::{Child, Command, Stdio};
 
@@ -120,21 +119,6 @@ fn either<A, B>(
     }
 }
 
-/// What the screens say when the laptop may lock, or `None` when it won't.
-/// Each lock is `None` when it isn't wanted right now (show mode off, the
-/// window not in front), or else whether it's held. One held lock is enough.
-pub fn awake_problem(show_mode: Option<bool>, window: Option<bool>) -> Option<String> {
-    let wanted: Vec<bool> = [show_mode, window].into_iter().flatten().collect();
-    if wanted.is_empty() || wanted.contains(&true) {
-        return None;
-    }
-    Some(if cfg!(target_os = "linux") {
-        "This laptop may lock during the show. Turn on Stay Awake (Super+Ctrl+I).".into()
-    } else {
-        "This laptop may lock during the show. Turn off its screen lock.".into()
-    })
-}
-
 #[cfg(target_os = "linux")]
 mod screensaver {
     use std::time::Duration;
@@ -210,20 +194,6 @@ mod tests {
     fn both_locks_failing_says_why() {
         let err = either(failed("no systemd"), failed("no bus")).unwrap_err();
         assert_eq!(err.to_string(), "no systemd; no bus");
-    }
-
-    #[test]
-    fn warns_only_when_no_wanted_lock_is_held() {
-        // Nothing wanted: program mode with the window in the back.
-        assert_eq!(awake_problem(None, None), None);
-        assert_eq!(awake_problem(Some(true), None), None);
-        assert_eq!(awake_problem(None, Some(true)), None);
-        assert!(awake_problem(Some(false), None).is_some());
-        assert!(awake_problem(None, Some(false)).is_some());
-        assert!(awake_problem(Some(false), Some(false)).is_some());
-        // Either lock held keeps the laptop awake.
-        assert_eq!(awake_problem(Some(true), Some(false)), None);
-        assert_eq!(awake_problem(Some(false), Some(true)), None);
     }
 
     #[test]

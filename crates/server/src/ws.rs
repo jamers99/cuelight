@@ -283,8 +283,7 @@ fn server_command(app: &Arc<App>, cmd: ServerCommand) -> Result<(), String> {
                     return Ok(());
                 }
                 let new = Inhibitor::start().unwrap_or_else(|e| {
-                    // Show mode still works; the screens warn that the
-                    // laptop may lock.
+                    // Show mode still works without it; the laptop may lock.
                     eprintln!("Couldn't keep the screen on in show mode: {e}");
                     Inhibitor::none()
                 });

@@ -36,11 +36,11 @@ Simulator to ENTTEC. Close QLC+ first: it holds the box while it's open.
 
 Before a show, turn on **Show mode**. It hides the editing tools and keeps the
 screen from locking. If the app crashes it comes back at the same cue, so the
-stage never drops to dark. If it can't keep the screen awake, a banner says so.
+stage never drops to dark.
 
 To hurry or stretch fades on the night, use **Fade** under GO: Snap, 2s, 5s
 or 10s makes every fade take that time (Blackout too) until you set it back to
-Off. The saved cue times don't change.
+Cue, which uses each cue's own time. The saved cue times don't change.
 
 ## Phones and tablets
 

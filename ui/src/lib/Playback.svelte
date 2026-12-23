@@ -73,9 +73,10 @@
       <button
         class={{ sel: override === value, time: !!value }}
         aria-pressed={override === value}
-        aria-label={value === null ? 'Fade override off' : `Fade override ${overrideLabel(value)}`}
+        aria-label={value === null ? "Fade: each cue's own time" : `Fade override ${overrideLabel(value)}`}
+        title={value === null ? "Each cue fades in its own saved time" : `Every fade takes ${overrideLabel(value)}`}
         onclick={() => conn.send({ type: 'set_fade_override', seconds: value })}
-        tabindex="-1">{value === null ? 'Off' : overrideLabel(value)}</button
+        tabindex="-1">{value === null ? 'Cue' : overrideLabel(value)}</button
       >
     {/each}
   </div>

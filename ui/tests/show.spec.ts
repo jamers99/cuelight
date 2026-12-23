@@ -146,7 +146,7 @@ test('fade override', async ({ page }) => {
   const blackout = page.locator('.live .blackout');
   const group = page.getByRole('group', { name: 'Fade override' });
   await expect(next).not.toContainText('→');
-  await expect(page.getByRole('button', { name: 'Fade override off' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByRole('button', { name: "Fade: each cue's own time" })).toHaveAttribute('aria-pressed', 'true');
 
   // Picking a time lights it up and shows it on Next and the Blackout key.
   await page.getByRole('button', { name: 'Fade override 5s' }).click();
@@ -162,7 +162,7 @@ test('fade override', async ({ page }) => {
   await expectLevel(page, 'fresnel-l', 0.5, 1000);
 
   // Off: back to normal, and the saved time is unchanged.
-  await page.getByRole('button', { name: 'Fade override off' }).click();
+  await page.getByRole('button', { name: "Fade: each cue's own time" }).click();
   await expect(group).not.toHaveClass(/(^|\s)on(\s|$)/);
   await expect(page.getByRole('button', { name: 'Blackout', exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Back', exact: true }).click();

@@ -31,12 +31,13 @@ Playback rules:
 - Back fades to the previous cue using its own set time.
 - Blackout and master are a mask on the output: fades keep running underneath.
   Blackout cuts straight to dark and back, unless the fade override is on.
-- The fade override (Off, Snap, 2s, 5s, 10s, by GO) makes every fade take
+- The fade override (Cue, Snap, 2s, 5s, 10s, by GO; Cue means off, each
+  cue's own time) makes every fade take
   its time: GO, Back, tapping a cue, an agent's go-to-cue with its own time,
   and Blackout on and off. A cue saved as a 0 s cut takes the override time
   too. Picking a time mid-fade finishes the rest of that fade (and a fading
   blackout) in that time from where the lights are; Snap finishes it at once.
-  Turning it Off lets a running fade carry on at its pace. It's live state
+  Setting it back to Cue lets a running fade carry on at its pace. It's live state
   in the session: not saved, not undoable, off when the app starts. Saved
   cue times never change.
 - Live changes are temporary and clear on the next GO unless saved to a cue.
@@ -74,11 +75,10 @@ Decisions made while building:
   `org.freedesktop.ScreenSaver` Inhibit on the session D-Bus (zbus, held on
   our own connection), since Omarchy 4.6's idle service only honours that one
   (tested Dec 21, 2026). Both end with the app even on a crash. Either one
-  working is enough; when a lock is wanted and neither could be taken, meta's
-  `awake_problem` puts a calm banner on the laptop. The window app holds it
-  while it has focus and lets go 5 s after losing it
-  (`crates/app/src/screen_on.rs`), and on Linux tells the server whether it's
-  held through `Running::awake_reporter`, so program mode warns too.
+  working is enough; if neither can be taken, the app goes on without it and
+  says so in the log only (James asked for no banner). The window app holds
+  it while it has focus and lets go 5 s after losing it
+  (`crates/app/src/screen_on.rs`).
 - Every cue stores the whole look; lights not in a cue's scene are off.
 - Each show file holds its own lights (no shared rig: scenes store levels
   per light, so changing one would quietly change older shows' cues). A

@@ -129,9 +129,6 @@ pub struct Meta {
     pub output: OutputKind,
     pub output_status: OutputStatus,
     pub show_mode: bool,
-    /// Set when the laptop may lock: a keep-awake lock is wanted (show mode,
-    /// or the window in front) and none could be taken.
-    pub awake_problem: Option<String>,
     pub unsaved: bool,
     pub last_save_error: Option<String>,
     /// Set when the app picked up where it was after a crash.
@@ -164,9 +161,6 @@ pub(crate) struct Inner {
     pub resumed: Option<String>,
     pub open_problem: Option<String>,
     pub inhibitor: Option<Inhibitor>,
-    /// The window app's own lock: `None` while its window isn't in front,
-    /// else whether it's held.
-    pub window_awake: Option<bool>,
     pub resume_written: Option<(Option<u32>, u32)>,
 }
 
@@ -434,10 +428,6 @@ impl App {
             output: inner.output.kind(),
             output_status: inner.output.status(),
             show_mode: inner.inhibitor.is_some(),
-            awake_problem: showmode::awake_problem(
-                inner.inhibitor.as_ref().map(Inhibitor::holds),
-                inner.window_awake,
-            ),
             unsaved: inner.dirty,
             last_save_error: inner.last_save_error.clone(),
             resumed: inner.resumed.clone(),
@@ -612,37 +602,13 @@ struct AppDirs {
 /// A running server. Dropping it doesn't stop it; call [`Running::shutdown`].
 pub struct Running {
     pub addr: SocketAddr,
-    app: Arc<App>,
     stop: Option<oneshot::Sender<()>>,
     task: tokio::task::JoinHandle<()>,
-}
-
-/// Lets the window app tell the screens whether its own keep-awake lock is
-/// working, so they can warn when the laptop may lock.
-#[derive(Clone)]
-pub struct AwakeReporter(Arc<App>);
-
-impl AwakeReporter {
-    /// `None` when the window isn't in front (no lock wanted), else whether
-    /// its lock is held.
-    pub fn window(&self, held: Option<bool>) {
-        let changed = {
-            let mut inner = self.0.lock();
-            std::mem::replace(&mut inner.window_awake, held) != held
-        };
-        if changed {
-            self.0.bump();
-        }
-    }
 }
 
 impl Running {
     pub fn url(&self) -> String {
         format!("http://{}/", self.addr)
-    }
-
-    pub fn awake_reporter(&self) -> AwakeReporter {
-        AwakeReporter(self.app.clone())
     }
 
     /// Save, clear the crash marker and stop.
@@ -697,7 +663,6 @@ pub async fn start(config: Config) -> std::io::Result<Running> {
             resumed: None,
             open_problem: None,
             inhibitor: None,
-            window_awake: None,
             resume_written: None,
         }),
         started: Instant::now(),
@@ -785,10 +750,9 @@ pub async fn start(config: Config) -> std::io::Result<Running> {
     }
 
     let (stop_tx, stop_rx) = oneshot::channel::<()>();
-    let task = tokio::spawn(run(app.clone(), listener, router, stop_rx));
+    let task = tokio::spawn(run(app, listener, router, stop_rx));
     Ok(Running {
         addr,
-        app,
         stop: Some(stop_tx),
         task,
     })

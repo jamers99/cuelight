@@ -99,9 +99,6 @@
     {#if meta?.last_save_error}
       <div class="banner bad" role="alert">{meta.last_save_error}</div>
     {/if}
-    {#if meta?.awake_problem}
-      <div class="banner warn" role="status">{meta.awake_problem}</div>
-    {/if}
     {#if agentBusy}
       <div class="banner info" role="status" data-testid="agent-busy">
         <span>An agent is changing the show{meta?.agents.activity[0] ? `: ${meta.agents.activity[0].text}` : '.'}</span>

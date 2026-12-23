@@ -109,8 +109,6 @@ export interface Meta {
   output: OutputKind;
   output_status: OutputStatus;
   show_mode: boolean;
-  /** Set when the laptop may lock: show mode or the window wants it awake and it couldn't be kept so. */
-  awake_problem: string | null;
   unsaved: boolean;
   last_save_error: string | null;
   resumed: string | null;

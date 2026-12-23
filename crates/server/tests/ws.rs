@@ -648,33 +648,3 @@ async fn saved_colors_are_shared_and_kept() {
     running.shutdown().await;
     let _ = std::fs::remove_dir_all(data);
 }
-
-#[tokio::test]
-async fn warns_when_the_window_cant_keep_the_laptop_awake() {
-    let data = temp_dir("awake");
-    let running = server::start(bare_config(&data)).await.unwrap();
-    let mut ws = connect(&format!("ws://{}/ws", running.addr)).await;
-    // Program mode with no window in front: nothing to keep awake.
-    let st = next_of(&mut ws, "state").await;
-    assert_eq!(st["meta"]["awake_problem"], Value::Null);
-
-    let window = running.awake_reporter();
-    window.window(Some(false));
-    let st = state_where(&mut ws, |v| v["meta"]["awake_problem"].is_string()).await;
-    assert!(
-        st["meta"]["awake_problem"]
-            .as_str()
-            .unwrap()
-            .contains("may lock")
-    );
-    // In the back, the window wants no lock, so there's nothing to warn about.
-    window.window(None);
-    state_where(&mut ws, |v| v["meta"]["awake_problem"].is_null()).await;
-    window.window(Some(false));
-    state_where(&mut ws, |v| v["meta"]["awake_problem"].is_string()).await;
-    window.window(Some(true));
-    state_where(&mut ws, |v| v["meta"]["awake_problem"].is_null()).await;
-
-    running.shutdown().await;
-    let _ = std::fs::remove_dir_all(data);
-}
