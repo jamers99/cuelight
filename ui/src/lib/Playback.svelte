@@ -1,7 +1,8 @@
 <script lang="ts">
-  // Now and next, the fade bar, and the GO and Back buttons.
+  // Now and next, the fade bar, the GO and Back buttons, and the fade
+  // override (every fade takes the picked time until it's turned off).
   import { conn } from './connection.svelte';
-  import { pad, seconds } from './format';
+  import { overrideLabel, pad, seconds } from './format';
 
   let { compact = false }: { compact?: boolean } = $props();
 
@@ -10,6 +11,8 @@
   const current = $derived(st?.current ?? null);
   const next = $derived(st?.next ?? null);
   const fade = $derived(conn.frame?.fade ?? null);
+  const override = $derived(st?.fade_override ?? null);
+  const OVERRIDES = [null, 0, 2, 5, 10];
 
   // The fade meter's segments. The lit count only changes 24 times a fade,
   // so the segments don't re-render on every frame.
@@ -33,7 +36,10 @@
       {#if next !== null && cues[next]}
         <span class="n">{pad(next + 1)}</span>
         <span class="title">{cues[next].name}</span>
-        <span class="fade-time">{seconds(cues[next].fade)}</span>
+        <span class="fade-time">
+          {seconds(cues[next].fade)}
+          {#if override !== null}<span class="override-time">→ {overrideLabel(override)}</span>{/if}
+        </span>
       {:else}
         <span class="title dim">End of the list</span>
       {/if}
@@ -60,6 +66,19 @@
       tabindex="-1"
       title="GO (space bar)">GO</button
     >
+  </div>
+  <div class={['override', { on: override !== null }]} role="group" aria-label="Fade override">
+    <span class="label">Fade</span>
+    {#each OVERRIDES as value (value)}
+      <button
+        class={{ sel: override === value, time: !!value }}
+        aria-pressed={override === value}
+        aria-label={value === null ? "Fade: each cue's own time" : `Fade override ${overrideLabel(value)}`}
+        title={value === null ? "Each cue fades in its own saved time" : `Every fade takes ${overrideLabel(value)}`}
+        onclick={() => conn.send({ type: 'set_fade_override', seconds: value })}
+        tabindex="-1">{value === null ? 'Cue' : overrideLabel(value)}</button
+      >
+    {/each}
   </div>
 </section>
 
@@ -159,6 +178,48 @@
     font-size: 15px;
     min-height: 84px;
     border-radius: 6px;
+  }
+  .override {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+  }
+  .override .label {
+    font-family: var(--font-label);
+    font-size: var(--fs-xs);
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--muted);
+    margin-right: 6px;
+  }
+  .override.on .label,
+  .override-time {
+    color: var(--accent);
+  }
+  .override button {
+    flex: 1;
+    min-height: 30px;
+    padding: 0 6px;
+    font-size: var(--fs-xs);
+    color: var(--text-2);
+  }
+  .override button.time {
+    font-family: var(--font-mono);
+    font-size: var(--fs-sm);
+    text-transform: none;
+    letter-spacing: 0;
+  }
+  .override button.sel {
+    background: var(--surface-3);
+    color: var(--text);
+  }
+  .override.on button.sel {
+    background: var(--accent);
+    color: var(--on-accent);
+    box-shadow: inset 0 1px 0 #ff9461, 0 2px 0 #7a2a08;
+  }
+  .compact .override button {
+    min-height: 40px;
   }
   .compact .go,
   .compact .back {

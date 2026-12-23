@@ -2,6 +2,7 @@
   import { conn } from './connection.svelte';
   import { dialogs } from './dialogs.svelte';
   import Icon from './Icon.svelte';
+  import ModeSwitch from './ModeSwitch.svelte';
 
   let {
     showDmx = $bindable(false),
@@ -186,16 +187,7 @@
     {/if}
   </div>
 
-  <button
-    class="mode"
-    onclick={() => conn.send({ type: 'set_show_mode', on: !showMode })}
-    tabindex="-1"
-    title="Show mode hides editing and keeps the screen awake"
-    aria-label={showMode ? 'Show mode is on, switch to program mode' : 'Program mode, switch to show mode'}
-  >
-    <span class={{ sel: !showMode }}><span class={['lamp', { on: !showMode }]}></span>Program</span>
-    <span class={['show', { sel: showMode }]}><span class={['lamp', { on: showMode }]}></span>Show</span>
-  </button>
+  <ModeSwitch />
 </header>
 
 <style>
@@ -362,43 +354,6 @@
     padding: 0 5px;
     font-family: var(--font-mono);
     font-weight: 400;
-  }
-  .mode {
-    padding: 0;
-    gap: 6px;
-    background: transparent;
-    box-shadow: none;
-    min-height: 32px;
-  }
-  .mode:hover:not(:disabled) {
-    background: transparent;
-  }
-  .mode:active:not(:disabled) {
-    transform: none;
-    box-shadow: none;
-  }
-  .mode > span {
-    display: inline-flex;
-    align-items: center;
-    gap: 7px;
-    min-height: 32px;
-    padding: 0 12px;
-    border-radius: var(--radius-sm);
-    background: var(--surface-2);
-    box-shadow: var(--key-edge);
-    color: var(--muted);
-  }
-  .mode:hover > span:not(.sel) {
-    background: var(--surface-3);
-  }
-  .mode > span.sel {
-    color: var(--text);
-  }
-  .mode span.show.sel {
-    color: #ffd2cc;
-  }
-  .show .lamp.on {
-    background: var(--danger);
   }
   @media (max-width: 1000px) {
     .dmx-btn,

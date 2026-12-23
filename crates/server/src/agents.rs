@@ -194,7 +194,7 @@ fn tools() -> Vec<Value> {
         ),
         tool(
             "get_stage",
-            "What's on stage right now: each light's brightness (0-100) and color, the current and next cue, master, blackout and whether a fade is running.",
+            "What's on stage right now: each light's brightness (0-100) and color, the current and next cue, master, blackout, whether a fade is running and the fade override (seconds every fade takes, 0 for a snap, null when off).",
             obj(json!({}), &[]),
             true,
         ),
@@ -288,7 +288,7 @@ fn tools() -> Vec<Value> {
         ),
         tool(
             "record_cue",
-            "Save what's on stage as a new cue right after the current one, and make it the current cue.",
+            "Save what's on stage as a new cue right after the current one, and make it the current cue. During a fade it saves the look the fade is heading to.",
             obj(
                 json!({ "name": { "type": "string" }, "fade": fade.clone() }),
                 &[],
@@ -297,7 +297,7 @@ fn tools() -> Vec<Value> {
         ),
         tool(
             "update_cue",
-            "Save what's on stage into an existing cue, replacing its levels.",
+            "Save what's on stage into an existing cue, replacing its levels. During a fade it saves the look the fade is heading to.",
             obj(json!({ "number": number("Cue number.") }), &["number"]),
             false,
         ),
@@ -320,6 +320,12 @@ fn tools() -> Vec<Value> {
             false,
         ),
         tool(
+            "copy_cue",
+            "Copy a cue. The copy goes right below it, with the same look and fade, named \"<name> copy\". The stage doesn't change.",
+            obj(json!({ "number": number("Cue number.") }), &["number"]),
+            false,
+        ),
+        tool(
             "delete_cue",
             "Delete a cue.",
             obj(json!({ "number": number("Cue number.") }), &["number"]),
@@ -327,7 +333,7 @@ fn tools() -> Vec<Value> {
         ),
         tool(
             "go_to_cue",
-            "Show a cue on stage. Snaps straight to it unless fade is given, so it's ready to look at or edit. Use 0 to go dark, before cue 1.",
+            "Show a cue on stage. Snaps straight to it unless fade is given, so it's ready to look at or edit. Use 0 to go dark, before cue 1. While the operator has the fade override on (see get_stage), it takes the override's time instead.",
             obj(
                 json!({ "number": { "type": "integer", "minimum": 0 }, "fade": fade }),
                 &["number"],
@@ -732,6 +738,23 @@ fn run_tool(app: &Arc<App>, name: &str, args: &Value) -> Result<String, String> 
             app.apply(Command::MoveCue { from, to })?;
             Ok(format!("Moved cue {} to {}", from + 1, to + 1))
         }
+        "copy_cue" => {
+            let index = cue_index(app, args, "number")?;
+            app.apply(Command::CopyCue { index })?;
+            let name = app
+                .lock()
+                .session
+                .show
+                .cues
+                .get(index + 1)
+                .map(|c| c.name.clone())
+                .unwrap_or_default();
+            Ok(format!(
+                "Copied cue {} to cue {} \"{name}\"",
+                index + 1,
+                index + 2
+            ))
+        }
         "delete_cue" => {
             let index = cue_index(app, args, "number")?;
             let name = app.lock().session.show.cues[index].name.clone();
@@ -943,6 +966,7 @@ fn get_stage(app: &App) -> String {
         "fading": session.fading(now),
         "master": pct(session.master()),
         "blackout": session.blackout(),
+        "fade_override": session.fade_override(),
         "lights": lights,
     });
     serde_json::to_string_pretty(&out).unwrap_or_default()

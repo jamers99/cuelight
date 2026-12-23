@@ -75,6 +75,51 @@ test('record cues, GO with the space bar, and see the stage follow', async ({ pa
   await expect(now(page)).toContainText('Blue wash');
 });
 
+test('update and delete ask first, starting on Cancel; copy puts a copy below', async ({ page }) => {
+  await recordTwoCues(page);
+  const row = (i: number) => page.locator(`.cues li[data-index="${i}"]`);
+  await row(0).locator('.num').click();
+  await expect(now(page)).toContainText('Blue wash');
+
+  // Update on cue 2's row names it and says cue 1 is live.
+  await row(1).hover();
+  await row(1).getByRole('button', { name: 'Update' }).click();
+  const ask = page.getByRole('dialog', { name: "Replace cue 2, Speaker, with what's on stage?" });
+  await expect(ask).toContainText('Cue 1 is live now.');
+  // Space out of habit presses Cancel, and isn't a GO either.
+  await page.keyboard.press('Space');
+  await expect(ask).toHaveCount(0);
+  await page.waitForTimeout(300);
+  await expect(now(page)).toContainText('Blue wash');
+
+  // Replace really does save it.
+  await row(1).hover();
+  await row(1).getByRole('button', { name: 'Update' }).click();
+  await ask.getByRole('button', { name: 'Replace' }).click();
+  await expect(ask).toHaveCount(0);
+  await row(1).locator('.num').click();
+  await expect(now(page)).toContainText('Speaker');
+  await expectLevel(page, 'q12-ll', 1.0);
+  await expectLevel(page, 'fresnel-l', 0.0);
+
+  // Copy cue 1: the copy goes right below it.
+  await row(0).hover();
+  await row(0).getByRole('button', { name: 'Copy' }).click();
+  await expect(page.locator('.cues li')).toHaveCount(3);
+  await expect(row(1).locator('.name')).toContainText('Blue wash copy');
+  await expect(row(2).locator('.name')).toContainText('Speaker');
+  await expect(now(page)).toContainText('Speaker');
+
+  // Delete starts on Cancel too: Enter keeps the cue.
+  await row(1).hover();
+  await row(1).getByRole('button', { name: 'Delete' }).click();
+  const del = page.getByRole('dialog', { name: 'Delete cue 2?' });
+  await expect(del).toBeVisible();
+  await page.keyboard.press('Enter');
+  await expect(del).toHaveCount(0);
+  await expect(page.locator('.cues li')).toHaveCount(3);
+});
+
 test('master and blackout', async ({ page }) => {
   await recordTwoCues(page);
   await expectLevel(page, 'fresnel-l', 0.5);
@@ -91,6 +136,40 @@ test('master and blackout', async ({ page }) => {
     input.dispatchEvent(new Event('input', { bubbles: true }));
   });
   await expectLevel(page, 'fresnel-l', 0.25);
+});
+
+test('fade override', async ({ page }) => {
+  await recordTwoCues(page);
+  await page.locator('.cues li[data-index="0"] .num').click();
+  await expect(now(page)).toContainText('Blue wash');
+  const next = page.getByTestId('next');
+  const blackout = page.locator('.live .blackout');
+  const group = page.getByRole('group', { name: 'Fade override' });
+  await expect(next).not.toContainText('→');
+  await expect(page.getByRole('button', { name: "Fade: each cue's own time" })).toHaveAttribute('aria-pressed', 'true');
+
+  // Picking a time lights it up and shows it on Next and the Blackout key.
+  await page.getByRole('button', { name: 'Fade override 5s' }).click();
+  await expect(group).toHaveClass(/(^|\s)on(\s|$)/);
+  await expect(next).toContainText('3s → 5s');
+  await expect(blackout).toContainText('5s');
+
+  // Snap: GO (saved 3 s) is instant.
+  await page.getByRole('button', { name: 'Fade override Snap' }).click();
+  await expect(next).toContainText('3s → Snap');
+  await page.getByRole('button', { name: 'GO', exact: true }).click();
+  await expect(now(page)).toContainText('Speaker');
+  await expectLevel(page, 'fresnel-l', 0.5, 1000);
+
+  // Off: back to normal, and the saved time is unchanged.
+  await page.getByRole('button', { name: "Fade: each cue's own time" }).click();
+  await expect(group).not.toHaveClass(/(^|\s)on(\s|$)/);
+  await expect(page.getByRole('button', { name: 'Blackout', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Back', exact: true }).click();
+  await expect(now(page)).toContainText('Blue wash');
+  await expect(next).toContainText('Speaker');
+  await expect(next).toContainText('3s');
+  await expect(next).not.toContainText('→');
 });
 
 test('undo takes back a recorded cue', async ({ page }) => {

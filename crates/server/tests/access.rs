@@ -439,6 +439,16 @@ async fn agents_set_up_a_show_over_mcp() {
     let (msg, err) = mcp.tool("record_cue", json!({"name": "Dark"})).await;
     assert!(!err && msg.contains("Every light is off"), "{msg}");
 
+    // Copying a cue puts the copy right below it.
+    let (msg, err) = mcp.tool("copy_cue", json!({"number": 1})).await;
+    assert_eq!(msg, "Copied cue 1 to cue 2 \"Night sky copy\"");
+    assert!(!err);
+    let (show, _) = mcp.tool("get_show", json!({})).await;
+    let show: Value = serde_json::from_str(&show).unwrap();
+    assert_eq!(show["cues"][1]["name"], "Night sky copy");
+    assert_eq!(show["cues"][1]["fade"], 5.0);
+    assert_eq!(show["cues"][1]["lights_on"], show["cues"][0]["lights_on"]);
+
     // A new show for another stage starts empty when asked.
     let (msg, err) = mcp
         .tool(
@@ -547,6 +557,19 @@ async fn phones_join_with_the_code() {
     assert!(st["meta"]["remote"]["join_code"].is_null());
     send(&mut phone, json!({"type": "set_master", "value": 0.5})).await;
     state_where(&mut laptop, |v| v["state"]["master"] == 0.5).await;
+    send(
+        &mut phone,
+        json!({"type": "set_fade_override", "seconds": 2}),
+    )
+    .await;
+    state_where(&mut laptop, |v| v["state"]["fade_override"] == 2.0).await;
+    send(&mut phone, json!({"type": "set_fade_override"})).await;
+    state_where(&mut laptop, |v| v["state"]["fade_override"].is_null()).await;
+    // It can switch show mode on and off.
+    send(&mut phone, json!({"type": "set_show_mode", "on": true})).await;
+    state_where(&mut laptop, |v| v["meta"]["show_mode"] == true).await;
+    send(&mut phone, json!({"type": "set_show_mode", "on": false})).await;
+    state_where(&mut laptop, |v| v["meta"]["show_mode"] == false).await;
     send(&mut phone, json!({"type": "set_agents", "on": true})).await;
     let err = next_of(&mut phone, "error").await;
     assert!(err["message"].as_str().unwrap().contains("only the laptop"));

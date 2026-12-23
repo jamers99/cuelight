@@ -38,13 +38,20 @@ Before a show, turn on **Show mode**. It hides the editing tools and keeps the
 screen from locking. If the app crashes it comes back at the same cue, so the
 stage never drops to dark.
 
+To hurry or stretch fades on the night, use **Fade** under GO: Snap, 2s, 5s
+or 10s makes every fade take that time (Blackout too) until you set it back to
+Cue, which uses each cue's own time. The saved cue times don't change.
+
 ## Phones and tablets
 
 Press **Connect** and turn on **Phones and tablets**. On the same Wi-Fi, scan
 the QR code or open the address and type the 6-digit code. Phones can run cues,
-set lights and black out; only the laptop can switch the output or change
-settings. **Forget them** sends everyone away. On Windows, Wi-Fi marked Public
-still blocks phones.
+set lights, black out and switch show mode on and off (turning it off asks
+first); only the laptop can switch the output or change settings. **Forget
+them** sends everyone away. On Windows, Wi-Fi marked Public still blocks phones.
+
+A phone's screen sleeps as usual. To keep it on during a show, lengthen the
+screen timeout in the phone's own settings.
 
 ## Controllers (APC mini mk2)
 

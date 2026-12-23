@@ -14,23 +14,19 @@ fn to_u8(v: f32) -> u8 {
     (v.clamp(0.0, 1.0) * 255.0).round() as u8
 }
 
-fn scale(c: u8, by: f32) -> u8 {
+fn scale_u8(c: u8, by: f32) -> u8 {
     (c as f32 * by.clamp(0.0, 1.0)).round() as u8
 }
 
 /// Work out every channel.
 ///
-/// `master` (0 to 1) scales every light's intensity; `blackout` zeroes it.
-/// Lights with a dimmer channel put intensity there; lights without one get
+/// `scale` (0 to 1) multiplies every light's intensity: the master times
+/// the blackout mask, so 0 is dark. Lights with a dimmer channel put intensity there; lights without one get
 /// their colors scaled instead. Channels the app doesn't drive sit at their
 /// safe default.
-pub fn render(show: &Show, lib: &Library, look: &Look, master: f32, blackout: bool) -> Universe {
+pub fn render(show: &Show, lib: &Library, look: &Look, scale: f32) -> Universe {
     let mut out = [0u8; UNIVERSE_SIZE];
-    let factor = if blackout {
-        0.0
-    } else {
-        master.clamp(0.0, 1.0)
-    };
+    let factor = scale.clamp(0.0, 1.0);
     for light in &show.lights {
         let Some(channels) = lib.channels_for(&light.fixture) else {
             continue;
@@ -46,9 +42,9 @@ pub fn render(show: &Show, lib: &Library, look: &Look, master: f32, blackout: bo
             }
             out[addr] = match ch.role() {
                 Role::Dimmer => to_u8(intensity),
-                Role::Red => scale(level.color.r, color_scale),
-                Role::Green => scale(level.color.g, color_scale),
-                Role::Blue => scale(level.color.b, color_scale),
+                Role::Red => scale_u8(level.color.r, color_scale),
+                Role::Green => scale_u8(level.color.g, color_scale),
+                Role::Blue => scale_u8(level.color.b, color_scale),
                 _ => ch.safe_default(),
             };
         }
@@ -166,7 +162,7 @@ mod tests {
     fn dark_look_still_sets_safe_defaults() {
         let show = Show::church_rig("t");
         let lib = Library::builtin();
-        let u = render(&show, &lib, &crate::playback::dark(&show), 1.0, false);
+        let u = render(&show, &lib, &crate::playback::dark(&show), 1.0);
         // Q12 at 11: Dimmer Speed (ch 19) at "mode off".
         assert_eq!(u[18], 52);
         // Fresnel at 1: Dimmer Speed (ch 3) at "mode off".
@@ -183,20 +179,19 @@ mod tests {
             &lib,
             &look("q12-ll", 0.5, Rgb::new(255, 128, 0)),
             1.0,
-            false,
         );
         // Q12 at 11: R G B A Macros Strobe Program Dimmer Speed
         assert_eq!(&u[10..19], &[255, 128, 0, 0, 0, 0, 0, 128, 52]);
     }
 
     #[test]
-    fn master_and_blackout_scale_intensity() {
+    fn scale_dims_every_light() {
         let show = Show::church_rig("t");
         let lib = Library::builtin();
         let l = look("fresnel-r", 1.0, Rgb::WHITE);
-        assert_eq!(render(&show, &lib, &l, 1.0, false)[50], 255);
-        assert_eq!(render(&show, &lib, &l, 0.5, false)[50], 128);
-        assert_eq!(render(&show, &lib, &l, 1.0, true)[50], 0);
+        assert_eq!(render(&show, &lib, &l, 1.0)[50], 255);
+        assert_eq!(render(&show, &lib, &l, 0.5)[50], 128);
+        assert_eq!(render(&show, &lib, &l, 0.0)[50], 0);
     }
 
     #[test]
@@ -209,7 +204,6 @@ mod tests {
             &lib,
             &look("q12-ll", 0.5, Rgb::new(255, 0, 100)),
             1.0,
-            false,
         );
         assert_eq!(&u[10..14], &[128, 0, 50, 0]);
     }
@@ -220,7 +214,7 @@ mod tests {
         let lib = Library::builtin();
         let mut l = look("q12-rr", 0.5, Rgb::new(255, 0, 0));
         l.insert("fresnel-l".into(), LightLevel::new(1.0, Rgb::WHITE));
-        let u = render(&show, &lib, &l, 1.0, false);
+        let u = render(&show, &lib, &l, 1.0);
         let sim = simulate(&show, &lib, &u);
         let q = sim.iter().find(|s| s.id == "q12-rr").unwrap();
         assert_eq!((q.r, q.g, q.b), (255, 0, 0));

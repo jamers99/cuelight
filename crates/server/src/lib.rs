@@ -129,7 +129,6 @@ pub struct Meta {
     pub output: OutputKind,
     pub output_status: OutputStatus,
     pub show_mode: bool,
-    pub show_mode_problem: Option<String>,
     pub unsaved: bool,
     pub last_save_error: Option<String>,
     /// Set when the app picked up where it was after a crash.
@@ -162,7 +161,6 @@ pub(crate) struct Inner {
     pub resumed: Option<String>,
     pub open_problem: Option<String>,
     pub inhibitor: Option<Inhibitor>,
-    pub show_mode_problem: Option<String>,
     pub resume_written: Option<(Option<u32>, u32)>,
 }
 
@@ -430,7 +428,6 @@ impl App {
             output: inner.output.kind(),
             output_status: inner.output.status(),
             show_mode: inner.inhibitor.is_some(),
-            show_mode_problem: inner.show_mode_problem.clone(),
             unsaved: inner.dirty,
             last_save_error: inner.last_save_error.clone(),
             resumed: inner.resumed.clone(),
@@ -666,7 +663,6 @@ pub async fn start(config: Config) -> std::io::Result<Running> {
             resumed: None,
             open_problem: None,
             inhibitor: None,
-            show_mode_problem: None,
             resume_written: None,
         }),
         started: Instant::now(),
@@ -879,7 +875,10 @@ async fn run(
     if inner.dirty {
         let _ = app.save(&mut inner, false);
     }
-    inner.inhibitor = None;
+    let inhibitor = inner.inhibitor.take();
+    drop(inner);
+    // Letting go can wait on D-Bus, so not while holding the app lock.
+    drop(inhibitor);
     showfile::clear_resume(&app.resume_path());
     // Leave the lights as they are: the ENTTEC holds the last look.
 }

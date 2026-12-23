@@ -71,6 +71,19 @@ struct Fade {
     from: Look,
     start: f64,
     duration: f64,
+    /// How far along the fade was at `start` (0 unless it was re-timed).
+    start_progress: f64,
+}
+
+impl Fade {
+    /// How far along the fade is, 0 to 1.
+    fn progress(&self, now: f64) -> f64 {
+        if self.duration <= 0.0 {
+            return 1.0;
+        }
+        let part = ((now - self.start) / self.duration).clamp(0.0, 1.0);
+        self.start_progress + (1.0 - self.start_progress) * part
+    }
 }
 
 /// Where the cue list is and what fade is running.
@@ -103,7 +116,9 @@ impl Playback {
         (n < show.cues.len()).then_some(n)
     }
 
-    fn target(&self, show: &Show) -> Look {
+    /// The look the cue list is heading to: the live cue's look (or dark),
+    /// as it will be once any running fade finishes.
+    pub fn target(&self, show: &Show) -> Look {
         match self.current {
             Some(i) if i < show.cues.len() => cue_look(show, i),
             _ => dark(show),
@@ -116,11 +131,7 @@ impl Playback {
         let Some(fade) = &self.fade else {
             return target;
         };
-        let t = if fade.duration <= 0.0 {
-            1.0
-        } else {
-            ((now - fade.start) / fade.duration) as f32
-        };
+        let t = fade.progress(now) as f32;
         if t >= 1.0 {
             return target;
         }
@@ -136,17 +147,24 @@ impl Playback {
 
     pub fn fade_status(&self, now: f64) -> Option<FadeStatus> {
         let fade = self.fade.as_ref()?;
-        if fade.duration <= 0.0 {
-            return None;
-        }
-        let elapsed = now - fade.start;
-        if elapsed >= fade.duration {
+        let progress = fade.progress(now);
+        if progress >= 1.0 {
             return None;
         }
         Some(FadeStatus {
-            progress: (elapsed / fade.duration).clamp(0.0, 1.0) as f32,
-            remaining: (fade.duration - elapsed).max(0.0) as f32,
+            progress: progress as f32,
+            remaining: (fade.duration - (now - fade.start)).max(0.0) as f32,
         })
+    }
+
+    /// Finish the running fade in `seconds` from now, carrying on from where
+    /// the lights are, so nothing jumps. 0 finishes it at once.
+    pub fn retime(&mut self, seconds: f32, now: f64) {
+        if let Some(fade) = &mut self.fade {
+            fade.start_progress = fade.progress(now);
+            fade.start = now;
+            fade.duration = seconds.max(0.0) as f64;
+        }
     }
 
     /// Fade from `from` (what's on stage now) to cue `index` (or to dark).
@@ -156,6 +174,7 @@ impl Playback {
             from,
             start: now,
             duration: fade_seconds.max(0.0) as f64,
+            start_progress: 0.0,
         });
     }
 
@@ -279,6 +298,56 @@ mod tests {
         p.goto(Some(0), dark(&show), 0.0, 0.0);
         assert_eq!(p.look(&show, 0.0)["q12-ll"].intensity, 1.0);
         assert!(p.fade_status(0.0).is_none());
+    }
+
+    #[test]
+    fn retiming_a_fade_carries_on_from_where_the_lights_are() {
+        let show = show_with_cues();
+        let mut p = Playback::default();
+        p.jump(Some(0));
+        let from = p.look(&show, 0.0);
+        // Red at full to blue at half over 4 s; a quarter of the way at 1 s.
+        p.goto(Some(1), from, 4.0, 0.0);
+        let before = p.look(&show, 1.0)["q12-ll"];
+        p.retime(2.0, 1.0);
+        let after = p.look(&show, 1.0)["q12-ll"];
+        assert_eq!(before, after);
+        assert!((after.intensity - 0.875).abs() < 1e-6);
+        // The rest (three quarters) now takes 2 s: halfway through it at 2 s.
+        let s = p.fade_status(2.0).unwrap();
+        assert!((s.progress - 0.625).abs() < 1e-6);
+        assert!((s.remaining - 1.0).abs() < 1e-6);
+        assert!((p.look(&show, 2.0)["q12-ll"].intensity - 0.6875).abs() < 1e-6);
+        assert_eq!(
+            p.look(&show, 3.0)["q12-ll"],
+            LightLevel::new(0.5, Rgb::new(0, 0, 255))
+        );
+        assert!(p.fade_status(3.0).is_none());
+    }
+
+    #[test]
+    fn retiming_to_zero_finishes_the_fade() {
+        let show = show_with_cues();
+        let mut p = Playback::default();
+        p.goto(Some(0), dark(&show), 10.0, 0.0);
+        p.retime(0.0, 3.0);
+        assert!(p.fade_status(3.0).is_none());
+        assert_eq!(p.look(&show, 3.0)["q12-ll"].intensity, 1.0);
+    }
+
+    #[test]
+    fn retiming_with_no_fade_running_changes_nothing() {
+        let show = show_with_cues();
+        let mut p = Playback::default();
+        p.jump(Some(0));
+        p.retime(5.0, 1.0);
+        assert!(p.fade_status(1.0).is_none());
+        assert_eq!(p.look(&show, 1.0)["q12-ll"].intensity, 1.0);
+        // A finished fade stays finished.
+        p.goto(Some(1), cue_look(&show, 0), 1.0, 2.0);
+        p.retime(5.0, 4.0);
+        assert!(p.fade_status(4.0).is_none());
+        assert_eq!(p.look(&show, 4.0)["q12-ll"].intensity, 0.5);
     }
 
     #[test]

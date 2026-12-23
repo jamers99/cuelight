@@ -87,6 +87,8 @@ export interface State {
   next: number | null;
   master: number;
   blackout: boolean;
+  /** Seconds every fade takes instead of its own (0 = snap), or null when off. */
+  fade_override: number | null;
   live: string[];
   can_undo: boolean;
   can_redo: boolean;
@@ -107,7 +109,6 @@ export interface Meta {
   output: OutputKind;
   output_status: OutputStatus;
   show_mode: boolean;
-  show_mode_problem: string | null;
   unsaved: boolean;
   last_save_error: string | null;
   resumed: string | null;
@@ -206,10 +207,12 @@ export type Command =
   | { type: 'goto_cue'; index: number; fade?: number }
   | { type: 'set_master'; value: number }
   | { type: 'set_blackout'; on: boolean }
+  | { type: 'set_fade_override'; seconds: number | null }
   | { type: 'set_live'; lights: string[]; intensity?: number; color?: Rgb }
   | { type: 'clear_live'; lights?: string[] }
   | { type: 'record_cue'; name?: string }
   | { type: 'update_cue'; index: number }
+  | { type: 'copy_cue'; index: number }
   | { type: 'rename_cue'; index: number; name: string }
   | { type: 'set_cue_fade'; index: number; fade: number }
   | { type: 'delete_cue'; index: number }

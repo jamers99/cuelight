@@ -30,7 +30,19 @@ Playback rules:
 - GO during a fade starts the next fade from wherever the lights are now.
 - Back fades to the previous cue using its own set time.
 - Blackout and master are a mask on the output: fades keep running underneath.
+  Blackout cuts straight to dark and back, unless the fade override is on.
+- The fade override (Cue, Snap, 2s, 5s, 10s, by GO; Cue means off, each
+  cue's own time) makes every fade take
+  its time: GO, Back, tapping a cue, an agent's go-to-cue with its own time,
+  and Blackout on and off. A cue saved as a 0 s cut takes the override time
+  too. Picking a time mid-fade finishes the rest of that fade (and a fading
+  blackout) in that time from where the lights are; Snap finishes it at once.
+  Setting it back to Cue lets a running fade carry on at its pace. It's live state
+  in the session: not saved, not undoable, off when the app starts. Saved
+  cue times never change.
 - Live changes are temporary and clear on the next GO unless saved to a cue.
+- Record and Update during a fade save the look it's heading to, plus live
+  changes, and the fade carries on to the saved look in the time it had left.
 - Lights fading up from dark jump to their new color first.
 - Fades go by the clock, never by counting ticks.
 - Fixture channels get safe defaults, not just zero (strobe open, the light's
@@ -58,11 +70,15 @@ Decisions made while building:
   show that loads, or a new "My show" with the same lights if none is left.
   Open and delete both update `last_show`, so a clean restart never brings
   a deleted show back empty.
-- Show mode and the focused window take the same lock (`showmode.rs`): an
-  idle-only `systemd-inhibit` (not sleep), which ends with the app even on a
-  crash. Omarchy 4.6 ignores it (tested Dec 21, 2026): its idle service only
-  honours `org.freedesktop.ScreenSaver` Inhibit on D-Bus. See `docs/NEXT.md`. The window app holds it while it has focus and lets go 5 s after
-  losing it (`crates/app/src/screen_on.rs`).
+- Show mode and the focused window take the same lock (`showmode.rs`), which
+  is two locks: an idle-only `systemd-inhibit` (not sleep), and on Linux an
+  `org.freedesktop.ScreenSaver` Inhibit on the session D-Bus (zbus, held on
+  our own connection), since Omarchy 4.6's idle service only honours that one
+  (tested Dec 21, 2026). Both end with the app even on a crash. Either one
+  working is enough; if neither can be taken, the app goes on without it and
+  says so in the log only (James asked for no banner). The window app holds
+  it while it has focus and lets go 5 s after losing it
+  (`crates/app/src/screen_on.rs`).
 - Every cue stores the whole look; lights not in a cue's scene are off.
 - Each show file holds its own lights (no shared rig: scenes store levels
   per light, so changing one would quietly change older shows' cues). A
@@ -77,11 +93,19 @@ Decisions made while building:
 - Phones join over the LAN with a 6-digit code (cookie `lights_remote`, locks
   after 20 wrong codes). Only the laptop can switch output or change agent or remote
   settings. The server checks the Host header on both listeners.
-- Joined phones and tablets keep their screen on (`ui/src/lib/keepAwake.ts`).
-  Browsers only offer the Screen Wake Lock API on https or localhost, so on
-  the LAN's plain http it plays a tiny silent looping video instead
-  (`ui/public/keep-awake.*`, the NoSleep.js trick), started by a tap.
-  It doesn't work on James's phone and is to be removed (`docs/NEXT.md`).
+- Joined phones and tablets sleep as usual: the app doesn't try to keep
+  their screen on. To keep one on, set the screen timeout in the phone's own
+  settings. (A hidden looping video, the NoSleep.js trick, was tried for
+  plain-http pages and didn't work on James's phone; removed Dec 2026.)
+- Phones and tablets have the same Program / Show switch as the laptop
+  (`ModeSwitch.svelte`). Leaving show mode from a phone or tablet asks first,
+  with Cancel focused; the laptop switches straight away.
+- Every yes/no question dialog starts with Cancel focused, so Space (GO) or
+  Enter out of habit never replaces or deletes anything. Update asks first and
+  names the cue, and says which cue is live if it's another one.
+- Copy puts a copy right below the cue, with its own copy of the look and the
+  same fade, named "<name> copy" ("Cue N copy" if unnamed). It's undoable and
+  doesn't change the stage.
 - The phone layout has two tabs: Run (playback and the cue list) and Stage.
 - Where the cue list isn't editable (show mode, phones), tapping anywhere on
   a cue's row goes to it; while editing, only the number does.

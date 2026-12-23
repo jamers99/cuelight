@@ -34,6 +34,13 @@ pub enum Command {
     SetBlackout {
         on: bool,
     },
+    /// Make every fade (GO, Back, going to a cue, Blackout on and off) take
+    /// this many seconds, 0 for a snap; `None` turns it off. A fade that's
+    /// running finishes in the new time. Never saved.
+    SetFadeOverride {
+        #[serde(default)]
+        seconds: Option<f32>,
+    },
     /// Change lights live, on top of the cue. Cleared by the next GO unless
     /// recorded.
     SetLive {
@@ -55,6 +62,10 @@ pub enum Command {
     },
     /// Save what's on stage into an existing cue's scene.
     UpdateCue {
+        index: usize,
+    },
+    /// Put a copy of a cue right below it, with its own copy of the look.
+    CopyCue {
         index: usize,
     },
     RenameCue {
@@ -145,6 +156,9 @@ pub struct State {
     pub next: Option<usize>,
     pub master: f32,
     pub blackout: bool,
+    /// Seconds every fade takes instead of its own, 0 for a snap; `None` when
+    /// it's off.
+    pub fade_override: Option<f32>,
     pub live: Vec<String>,
     pub can_undo: bool,
     pub can_redo: bool,
@@ -163,6 +177,42 @@ pub struct Frame {
     pub fade: Option<FadeStatus>,
 }
 
+/// Blackout's mask on the output: 1 lets the lights through, 0 is dark. It
+/// cuts unless the fade override is on, and fades run underneath it.
+#[derive(Debug, Clone, Copy)]
+struct Mask {
+    from: f32,
+    start: f64,
+    duration: f64,
+}
+
+impl Mask {
+    const OPEN: Mask = Mask {
+        from: 1.0,
+        start: 0.0,
+        duration: 0.0,
+    };
+
+    fn level(&self, blackout: bool, now: f64) -> f32 {
+        let to = if blackout { 0.0 } else { 1.0 };
+        if self.duration <= 0.0 {
+            return to;
+        }
+        let t = ((now - self.start) / self.duration).clamp(0.0, 1.0) as f32;
+        self.from + (to - self.from) * t
+    }
+
+    /// Start again from wherever it is now, taking `seconds` to finish.
+    /// Read before `blackout` changes, so the fade starts where it is.
+    fn restart(&self, blackout: bool, seconds: f32, now: f64) -> Mask {
+        Mask {
+            from: self.level(blackout, now),
+            start: now,
+            duration: seconds as f64,
+        }
+    }
+}
+
 pub struct Session {
     pub show: Show,
     pub lib: Library,
@@ -170,6 +220,8 @@ pub struct Session {
     live: Look,
     master: f32,
     blackout: bool,
+    mask: Mask,
+    fade_override: Option<f32>,
     undo: Vec<Show>,
     redo: Vec<Show>,
     last_go: Option<f64>,
@@ -188,6 +240,8 @@ impl Session {
             live: Look::new(),
             master: 1.0,
             blackout: false,
+            mask: Mask::OPEN,
+            fade_override: None,
             undo: Vec::new(),
             redo: Vec::new(),
             last_go: None,
@@ -225,6 +279,16 @@ impl Session {
 
     pub fn blackout(&self) -> bool {
         self.blackout
+    }
+
+    pub fn fade_override(&self) -> Option<f32> {
+        self.fade_override
+    }
+
+    /// Master times the blackout mask: what every light's brightness is
+    /// multiplied by on the way out.
+    fn output_scale(&self, now: f64) -> f32 {
+        self.master * self.mask.level(self.blackout, now)
     }
 
     /// Put the stage back at a cue straight away, with no fade. Used to resume
@@ -266,14 +330,13 @@ impl Session {
             &self.show,
             &self.lib,
             &self.look(now),
-            self.master,
-            self.blackout,
+            self.output_scale(now),
         )
     }
 
     pub fn frame(&self, now: f64) -> (Universe, Frame) {
         let levels = self.look(now);
-        let universe = render(&self.show, &self.lib, &levels, self.master, self.blackout);
+        let universe = render(&self.show, &self.lib, &levels, self.output_scale(now));
         let lights = simulate(&self.show, &self.lib, &universe);
         let frame = Frame {
             lights,
@@ -290,6 +353,7 @@ impl Session {
             next: self.playback.next(&self.show),
             master: self.master,
             blackout: self.blackout,
+            fade_override: self.fade_override,
             live: self.live.keys().cloned().collect(),
             can_undo: !self.undo.is_empty(),
             can_redo: !self.redo.is_empty(),
@@ -325,18 +389,39 @@ impl Session {
         }
     }
 
+    /// Fade the cue list to a cue (or dark) in `fade` seconds, or in the
+    /// fade override's time when that's on.
     fn fade_to(&mut self, index: Option<usize>, fade: f32, now: f64) {
         let from = self.look(now);
         self.live.clear();
+        let fade = self.fade_override.unwrap_or(fade);
         self.playback.goto(index, from, fade, now);
     }
 
-    /// What's on stage, as scene levels (lights that are off are left out).
-    fn stage_levels(&self, now: f64) -> std::collections::BTreeMap<String, LightLevel> {
-        self.look(now)
-            .into_iter()
+    /// What's on stage, as scene levels to record (lights that are off are
+    /// left out). During a fade that's the look the fade is heading to, not
+    /// the in-between one, with live changes on top.
+    fn stage_levels(&self) -> std::collections::BTreeMap<String, LightLevel> {
+        let mut look = self.playback.target(&self.show);
+        for (id, level) in &self.live {
+            if let Some(l) = look.get_mut(id) {
+                *l = *level;
+            }
+        }
+        look.into_iter()
             .filter(|(_, l)| l.intensity > DARK)
             .collect()
+    }
+
+    /// Make cue `index` live after saving into it, dropping live changes
+    /// (they're in the cue now) without a visible jump: a running fade
+    /// carries on to the cue's new look in the time it had left. The fade
+    /// override doesn't apply: nobody started a new fade.
+    fn settle_on(&mut self, index: usize, now: f64) {
+        let remaining = self.playback.fade_status(now).map_or(0.0, |f| f.remaining);
+        let from = self.look(now);
+        self.live.clear();
+        self.playback.goto(Some(index), from, remaining, now);
     }
 
     pub fn apply(&mut self, cmd: Command, now: f64) -> Result<Outcome, String> {
@@ -398,7 +483,28 @@ impl Session {
                 Ok(done)
             }
             Command::SetBlackout { on } => {
-                self.blackout = on;
+                if on != self.blackout {
+                    let seconds = self.fade_override.unwrap_or(0.0);
+                    self.mask = self.mask.restart(self.blackout, seconds, now);
+                    self.blackout = on;
+                }
+                Ok(done)
+            }
+            Command::SetFadeOverride { seconds } => {
+                if seconds.is_some_and(|f| !f.is_finite() || !(0.0..=600.0).contains(&f)) {
+                    return bad("fade time must be between 0 and 600 seconds");
+                }
+                if seconds == self.fade_override {
+                    // Tapping the time that's already lit (or a second screen
+                    // sending the same) mustn't stretch a running fade.
+                    return Ok(done);
+                }
+                self.fade_override = seconds;
+                // Off lets running fades carry on as they were.
+                if let Some(seconds) = seconds {
+                    self.playback.retime(seconds, now);
+                    self.mask = self.mask.restart(self.blackout, seconds, now);
+                }
                 Ok(done)
             }
             Command::SetLive {
@@ -442,7 +548,7 @@ impl Session {
                 Ok(done)
             }
             Command::RecordCue { name } => {
-                let levels = self.stage_levels(now);
+                let levels = self.stage_levels();
                 self.checkpoint();
                 let at = match self.current() {
                     Some(i) => i + 1,
@@ -469,22 +575,53 @@ impl Session {
                         fade,
                     },
                 );
-                self.live.clear();
-                self.playback.jump(Some(at));
+                self.settle_on(at, now);
                 Ok(changed)
             }
             Command::UpdateCue { index } => {
                 self.check_cue(index)?;
-                let levels = self.stage_levels(now);
+                let levels = self.stage_levels();
                 self.checkpoint();
                 let scene_id = self.show.cues[index].scene;
                 if let Some(scene) = self.show.scene_mut(scene_id) {
                     scene.levels = levels;
                 }
                 if self.current() == Some(index) {
-                    self.live.clear();
-                    self.playback.jump(Some(index));
+                    self.settle_on(index, now);
                 }
+                Ok(changed)
+            }
+            Command::CopyCue { index } => {
+                self.check_cue(index)?;
+                self.checkpoint();
+                let keep = self.current_cue_id();
+                let original = self.show.cues[index].clone();
+                let name = match original.name.trim() {
+                    "" => format!("Cue {} copy", index + 1),
+                    n => format!("{n} copy"),
+                };
+                let levels = self
+                    .show
+                    .scene(original.scene)
+                    .map(|s| s.levels.clone())
+                    .unwrap_or_default();
+                let scene_id = self.show.take_id();
+                self.show.scenes.push(Scene {
+                    id: scene_id,
+                    name: name.clone(),
+                    levels,
+                });
+                let cue_id = self.show.take_id();
+                self.show.cues.insert(
+                    index + 1,
+                    Cue {
+                        id: cue_id,
+                        name,
+                        scene: scene_id,
+                        fade: original.fade,
+                    },
+                );
+                self.follow(keep);
                 Ok(changed)
             }
             Command::RenameCue { index, name } => {
@@ -761,7 +898,7 @@ impl Session {
         self.follow(keep);
         if keep.is_some() && self.current().is_none() {
             // The live cue doesn't exist in this version: fade it out.
-            let fade = self.show.settings.back_fade;
+            let fade = self.fade_override.unwrap_or(self.show.settings.back_fade);
             self.playback.goto(None, on_stage, fade, now);
         }
         Ok(Outcome {
@@ -972,6 +1109,162 @@ mod tests {
         assert_eq!(s.cue_look(1)["q12-lr"].color, Rgb::new(0, 255, 0));
     }
 
+    /// Two cues, cue 1 live, then GO at 20 s: a 3 s fade to cue 2
+    /// (fresnels to 0.8, Q12 left-left red down to off), with a light changed
+    /// by hand halfway through.
+    fn halfway_through_a_fade(s: &mut Session) {
+        two_cues(s);
+        s.resume_at(Some(s.show.cues[0].id), 1.0);
+        s.apply(Command::Go, 20.0).unwrap();
+        s.apply(
+            Command::SetLive {
+                lights: vec!["q12-rr".into()],
+                intensity: Some(1.0),
+                color: Some(Rgb::new(0, 0, 255)),
+            },
+            21.5,
+        )
+        .unwrap();
+        assert!((s.look(21.5)["fresnel-l"].intensity - 0.4).abs() < 1e-5);
+    }
+
+    /// Cue 2's finished look plus the light changed by hand.
+    fn assert_finished_look(s: &Session, index: usize) {
+        let look = s.cue_look(index);
+        assert!((look["fresnel-l"].intensity - 0.8).abs() < 1e-6);
+        assert!((look["fresnel-r"].intensity - 0.8).abs() < 1e-6);
+        assert_eq!(look["q12-rr"], LightLevel::new(1.0, Rgb::new(0, 0, 255)));
+        // Halfway down on stage, but off once the fade is done.
+        assert_eq!(look["q12-ll"].intensity, 0.0);
+    }
+
+    #[test]
+    fn record_during_a_fade_saves_the_finished_look() {
+        let mut s = session();
+        halfway_through_a_fade(&mut s);
+        s.apply(
+            Command::RecordCue {
+                name: Some("Mid".into()),
+            },
+            21.5,
+        )
+        .unwrap();
+        assert_eq!(s.current(), Some(2));
+        assert_finished_look(&s, 2);
+        let scene = s.show.scene(s.show.cues[2].scene).unwrap();
+        assert!(!scene.levels.contains_key("q12-ll"));
+        // The fade carries on from where it was, no jump.
+        assert!((s.look(21.5)["fresnel-l"].intensity - 0.4).abs() < 1e-5);
+        assert!(s.look(21.5)["q12-ll"].intensity > 0.4);
+        assert_eq!(s.look(21.5)["q12-rr"].intensity, 1.0);
+        assert!((s.look(23.0)["fresnel-l"].intensity - 0.8).abs() < 1e-5);
+        assert_eq!(s.look(23.0)["q12-ll"].intensity, 0.0);
+    }
+
+    #[test]
+    fn update_during_a_fade_saves_the_finished_look() {
+        let mut s = session();
+        halfway_through_a_fade(&mut s);
+        // Into another cue: the stage keeps fading and keeps the change.
+        s.apply(Command::UpdateCue { index: 0 }, 21.5).unwrap();
+        assert_finished_look(&s, 0);
+        assert_eq!(s.state().live, ["q12-rr"]);
+        assert!((s.look(21.5)["fresnel-l"].intensity - 0.4).abs() < 1e-5);
+        // Into the live cue: the change is saved, and the fade carries on.
+        s.apply(Command::UpdateCue { index: 1 }, 21.5).unwrap();
+        assert_finished_look(&s, 1);
+        assert!(s.state().live.is_empty());
+        assert!(s.fading(22.0));
+        assert!((s.look(21.5)["fresnel-l"].intensity - 0.4).abs() < 1e-5);
+        assert_eq!(s.look(21.5)["q12-rr"].intensity, 1.0);
+        assert!((s.look(23.0)["fresnel-l"].intensity - 0.8).abs() < 1e-5);
+    }
+
+    #[test]
+    fn saving_into_the_live_cue_ignores_the_fade_override() {
+        let mut s = session();
+        halfway_through_a_fade(&mut s);
+        // 10s picked mid-fade: the rest of the fade takes 10 s, so 6 s are
+        // left at 25.5 s.
+        s.apply(
+            Command::SetFadeOverride {
+                seconds: Some(10.0),
+            },
+            21.5,
+        )
+        .unwrap();
+        let left = s.playback.fade_status(25.5).unwrap().remaining;
+        assert!((left - 6.0).abs() < 1e-3);
+        // Saving into the live cue carries on in the time left, not 10 s more.
+        s.apply(Command::UpdateCue { index: 1 }, 25.5).unwrap();
+        assert!((s.playback.fade_status(25.5).unwrap().remaining - left).abs() < 1e-3);
+        // With nothing fading, saving starts no fade.
+        assert!(!s.fading(32.0));
+        s.apply(Command::UpdateCue { index: 1 }, 32.0).unwrap();
+        assert!(!s.fading(32.0));
+    }
+
+    #[test]
+    fn copy_cue_goes_right_below_with_its_own_look() {
+        let mut s = session();
+        two_cues(&mut s);
+        s.apply(
+            Command::SetCueFade {
+                index: 0,
+                fade: 7.0,
+            },
+            0.0,
+        )
+        .unwrap();
+        // Cue 2 is live; copy cue 1.
+        let before = s.look(0.0);
+        let live_id = s.current_cue_id();
+        s.apply(Command::CopyCue { index: 0 }, 0.0).unwrap();
+        let names: Vec<_> = s.show.cues.iter().map(|c| c.name.as_str()).collect();
+        assert_eq!(names, ["Red", "Red copy", "Cue 2"]);
+        assert_eq!(s.show.cues[1].fade, 7.0);
+        assert_eq!(s.cue_look(1), s.cue_look(0));
+        assert_ne!(s.show.cues[1].scene, s.show.cues[0].scene);
+        assert_ne!(s.show.cues[1].id, s.show.cues[0].id);
+        // The stage and the live cue don't change.
+        assert_eq!(s.current_cue_id(), live_id);
+        assert_eq!(s.current(), Some(2));
+        assert_eq!(s.look(0.0), before);
+        // Changing the copy leaves the original alone.
+        s.apply(
+            Command::RenameCue {
+                index: 1,
+                name: "Dimmer red".into(),
+            },
+            0.0,
+        )
+        .unwrap();
+        s.apply(Command::UpdateCue { index: 1 }, 0.0).unwrap();
+        assert_eq!(s.show.cues[0].name, "Red");
+        assert_eq!(s.cue_look(0)["q12-ll"].intensity, 1.0);
+        assert_eq!(s.cue_look(1)["q12-ll"].intensity, 0.0);
+        // One undo per edit; the copy itself undoes too.
+        for _ in 0..3 {
+            s.apply(Command::Undo, 0.0).unwrap();
+        }
+        assert_eq!(s.show.cues.len(), 2);
+        assert_eq!(s.show.scenes.len(), 2);
+        assert_eq!(s.current(), Some(1));
+    }
+
+    #[test]
+    fn copying_the_live_cue_makes_the_copy_next() {
+        let mut s = session();
+        two_cues(&mut s);
+        s.resume_at(Some(s.show.cues[0].id), 1.0);
+        s.show.cues[0].name = " ".into();
+        s.apply(Command::CopyCue { index: 0 }, 0.0).unwrap();
+        assert_eq!(s.show.cues[1].name, "Cue 1 copy");
+        assert_eq!(s.current(), Some(0));
+        assert_eq!(s.next(), Some(1));
+        assert!(s.apply(Command::CopyCue { index: 5 }, 0.0).is_err());
+    }
+
     #[test]
     fn master_and_blackout_reach_the_output() {
         let mut s = session();
@@ -1002,6 +1295,259 @@ mod tests {
         s.apply(Command::Go, 2.0).unwrap();
         s.apply(Command::SetBlackout { on: false }, 10.0).unwrap();
         assert_eq!(s.universe(10.0)[0], 204);
+    }
+
+    fn set_override(s: &mut Session, seconds: Option<f32>, now: f64) {
+        s.apply(Command::SetFadeOverride { seconds }, now).unwrap();
+    }
+
+    fn goto(s: &mut Session, index: usize, now: f64) {
+        s.apply(Command::GotoCue { index, fade: None }, now)
+            .unwrap();
+    }
+
+    fn fresnel(s: &Session, now: f64) -> f32 {
+        s.look(now)["fresnel-l"].intensity
+    }
+
+    #[test]
+    fn fade_override_times_go_back_and_cue_taps() {
+        let mut s = session();
+        two_cues(&mut s);
+        assert_eq!(s.state().fade_override, None);
+        set_override(&mut s, Some(10.0), 0.0);
+        assert_eq!(s.state().fade_override, Some(10.0));
+        // Tapping cue 1 (saved 3 s) takes 10 s.
+        goto(&mut s, 0, 0.0);
+        assert!((fresnel(&s, 5.0) - 0.4).abs() < 1e-5);
+        assert!(s.fading(9.9));
+        // GO (saved 3 s) takes 10 s.
+        s.apply(Command::Go, 20.0).unwrap();
+        assert!((fresnel(&s, 25.0) - 0.4).abs() < 1e-5);
+        assert!((s.frame(25.0).1.fade.unwrap().remaining - 5.0).abs() < 1e-5);
+        // Back (1 s) takes 10 s too.
+        s.apply(Command::Back, 40.0).unwrap();
+        assert!((fresnel(&s, 45.0) - 0.4).abs() < 1e-5);
+        assert_eq!(fresnel(&s, 50.0), 0.0);
+        // The saved times never change.
+        assert!(s.show.cues.iter().all(|c| c.fade == 3.0));
+        assert_eq!(s.show.settings.back_fade, 1.0);
+    }
+
+    #[test]
+    fn fade_override_wins_over_a_set_time() {
+        let mut s = session();
+        two_cues(&mut s);
+        set_override(&mut s, Some(2.0), 0.0);
+        s.apply(
+            Command::GotoCue {
+                index: 0,
+                fade: Some(0.0),
+            },
+            0.0,
+        )
+        .unwrap();
+        assert!((fresnel(&s, 1.0) - 0.4).abs() < 1e-5);
+    }
+
+    #[test]
+    fn fade_override_gives_a_snap_cue_its_time() {
+        let mut s = session();
+        two_cues(&mut s);
+        s.apply(
+            Command::SetCueFade {
+                index: 1,
+                fade: 0.0,
+            },
+            0.0,
+        )
+        .unwrap();
+        goto(&mut s, 0, 0.0);
+        set_override(&mut s, Some(2.0), 0.0);
+        s.apply(Command::Go, 10.0).unwrap();
+        assert!((fresnel(&s, 11.0) - 0.4).abs() < 1e-5);
+    }
+
+    #[test]
+    fn snap_override_cuts_every_fade() {
+        let mut s = session();
+        two_cues(&mut s);
+        goto(&mut s, 0, 0.0);
+        set_override(&mut s, Some(0.0), 0.0);
+        s.apply(Command::Go, 10.0).unwrap();
+        assert_eq!(fresnel(&s, 10.0), 0.8);
+        assert!(!s.fading(10.0));
+    }
+
+    #[test]
+    fn picking_a_time_mid_fade_finishes_the_rest_in_it() {
+        let mut s = session();
+        two_cues(&mut s);
+        goto(&mut s, 0, 0.0);
+        // GO over the saved 3 s; a third of the way at 1 s.
+        s.apply(Command::Go, 10.0).unwrap();
+        let before = s.universe(11.0);
+        let level = fresnel(&s, 11.0);
+        assert!((level - 0.8 / 3.0).abs() < 1e-5);
+        set_override(&mut s, Some(10.0), 11.0);
+        // Nothing jumps.
+        assert_eq!(s.universe(11.0), before);
+        assert_eq!(fresnel(&s, 11.0), level);
+        // The other two thirds take 10 s: halfway through them at 16 s.
+        assert!((fresnel(&s, 16.0) - (level + 0.8) / 2.0).abs() < 1e-5);
+        let fade = s.frame(16.0).1.fade.unwrap();
+        assert!((fade.remaining - 5.0).abs() < 1e-5);
+        assert!((fade.progress - 2.0 / 3.0).abs() < 1e-5);
+        assert!(s.fading(20.9));
+        assert_eq!(fresnel(&s, 21.0), 0.8);
+    }
+
+    #[test]
+    fn picking_the_same_time_again_leaves_a_fade_alone() {
+        let mut s = session();
+        two_cues(&mut s);
+        goto(&mut s, 0, 0.0);
+        set_override(&mut s, Some(10.0), 0.0);
+        s.apply(Command::Go, 10.0).unwrap();
+        set_override(&mut s, Some(10.0), 15.0);
+        // Still halfway at 15 s and done at 20 s, not stretched to 25 s.
+        assert!((fresnel(&s, 15.0) - 0.4).abs() < 1e-5);
+        assert_eq!(fresnel(&s, 20.0), 0.8);
+        assert!(!s.fading(20.0));
+    }
+
+    #[test]
+    fn snap_finishes_a_running_fade() {
+        let mut s = session();
+        two_cues(&mut s);
+        goto(&mut s, 0, 0.0);
+        s.apply(Command::Go, 10.0).unwrap();
+        set_override(&mut s, Some(0.0), 11.0);
+        assert!(!s.fading(11.0));
+        assert_eq!(fresnel(&s, 11.0), 0.8);
+    }
+
+    #[test]
+    fn turning_the_override_off_lets_a_fade_carry_on() {
+        let mut s = session();
+        two_cues(&mut s);
+        goto(&mut s, 0, 0.0);
+        set_override(&mut s, Some(10.0), 0.0);
+        s.apply(Command::Go, 10.0).unwrap();
+        set_override(&mut s, None, 15.0);
+        assert_eq!(s.state().fade_override, None);
+        // Still the 10 s pace, ending at 20 s.
+        assert!((fresnel(&s, 15.0) - 0.4).abs() < 1e-5);
+        assert!(s.fading(19.9));
+        // The next GO is back to the saved time.
+        s.apply(Command::Back, 30.0).unwrap();
+        assert!(!s.fading(31.0));
+    }
+
+    #[test]
+    fn blackout_fades_with_the_override() {
+        let mut s = session();
+        two_cues(&mut s);
+        // Cue 2 is live: fresnels at 0.8, 204 on the output.
+        set_override(&mut s, Some(10.0), 0.0);
+        s.apply(Command::SetBlackout { on: true }, 0.0).unwrap();
+        assert!(s.blackout());
+        assert_eq!(s.universe(0.0)[0], 204);
+        assert_eq!(s.universe(5.0)[0], 102);
+        assert_eq!(s.universe(10.0)[0], 0);
+        // The sliders still show the cue's level underneath.
+        assert_eq!(s.frame(5.0).1.levels["fresnel-l"].intensity, 0.8);
+        // And back on, over 10 s.
+        s.apply(Command::SetBlackout { on: false }, 20.0).unwrap();
+        assert_eq!(s.universe(25.0)[0], 102);
+        assert_eq!(s.universe(30.0)[0], 204);
+    }
+
+    #[test]
+    fn blackout_turned_off_mid_fade_comes_back_from_where_it_is() {
+        let mut s = session();
+        two_cues(&mut s);
+        set_override(&mut s, Some(10.0), 0.0);
+        s.apply(Command::SetBlackout { on: true }, 0.0).unwrap();
+        // Halfway down, change your mind: back up from half, over 10 s.
+        s.apply(Command::SetBlackout { on: false }, 5.0).unwrap();
+        assert_eq!(s.universe(5.0)[0], 102);
+        assert_eq!(s.universe(10.0)[0], 153);
+        assert_eq!(s.universe(15.0)[0], 204);
+        // Pressing it again with nothing changed doesn't restart anything.
+        s.apply(Command::SetBlackout { on: false }, 12.0).unwrap();
+        assert_eq!(s.universe(15.0)[0], 204);
+    }
+
+    #[test]
+    fn snap_finishes_a_blackout_that_is_still_fading() {
+        let mut s = session();
+        two_cues(&mut s);
+        set_override(&mut s, Some(10.0), 0.0);
+        s.apply(Command::SetBlackout { on: true }, 0.0).unwrap();
+        assert_eq!(s.universe(5.0)[0], 102);
+        set_override(&mut s, Some(0.0), 5.0);
+        assert_eq!(s.universe(5.0)[0], 0);
+    }
+
+    #[test]
+    fn picking_a_time_mid_blackout_finishes_it_in_that_time() {
+        let mut s = session();
+        two_cues(&mut s);
+        set_override(&mut s, Some(10.0), 0.0);
+        s.apply(Command::SetBlackout { on: true }, 0.0).unwrap();
+        set_override(&mut s, Some(2.0), 5.0);
+        assert_eq!(s.universe(5.0)[0], 102);
+        assert_eq!(s.universe(6.0)[0], 51);
+        assert_eq!(s.universe(7.0)[0], 0);
+    }
+
+    #[test]
+    fn with_the_override_off_blackout_cuts() {
+        let mut s = session();
+        two_cues(&mut s);
+        set_override(&mut s, Some(10.0), 0.0);
+        set_override(&mut s, None, 0.0);
+        s.apply(Command::SetBlackout { on: true }, 1.0).unwrap();
+        assert_eq!(s.universe(1.0)[0], 0);
+        s.apply(Command::SetBlackout { on: false }, 2.0).unwrap();
+        assert_eq!(s.universe(2.0)[0], 204);
+    }
+
+    #[test]
+    fn fade_override_is_not_part_of_the_show_or_undo() {
+        let mut s = session();
+        two_cues(&mut s);
+        set_override(&mut s, Some(5.0), 0.0);
+        let json = serde_json::to_string(&s.show).unwrap();
+        assert!(!json.contains("override"));
+        s.apply(Command::Undo, 1.0).unwrap();
+        assert_eq!(s.fade_override(), Some(5.0));
+        assert!(s.state().can_redo);
+        let fresh = Session::new(s.show.clone(), Library::builtin());
+        assert_eq!(fresh.fade_override(), None);
+    }
+
+    #[test]
+    fn fade_override_reads_from_json_and_checks_its_time() {
+        let c: Command =
+            serde_json::from_str(r#"{"type":"set_fade_override","seconds":2}"#).unwrap();
+        assert_eq!(c, Command::SetFadeOverride { seconds: Some(2.0) });
+        for off in [
+            r#"{"type":"set_fade_override","seconds":null}"#,
+            r#"{"type":"set_fade_override"}"#,
+        ] {
+            let c: Command = serde_json::from_str(off).unwrap();
+            assert_eq!(c, Command::SetFadeOverride { seconds: None });
+        }
+        let mut s = session();
+        for bad in [-1.0, 601.0, f32::NAN] {
+            assert!(
+                s.apply(Command::SetFadeOverride { seconds: Some(bad) }, 0.0)
+                    .is_err()
+            );
+        }
+        assert_eq!(s.fade_override(), None);
     }
 
     #[test]
@@ -1125,6 +1671,8 @@ mod tests {
     fn commands_read_from_json() {
         let c: Command = serde_json::from_str(r#"{"type":"go"}"#).unwrap();
         assert_eq!(c, Command::Go);
+        let c: Command = serde_json::from_str(r#"{"type":"copy_cue","index":2}"#).unwrap();
+        assert_eq!(c, Command::CopyCue { index: 2 });
         let c: Command = serde_json::from_str(
             r#"{"type":"set_live","lights":["q12-ll"],"color":{"r":1,"g":2,"b":3}}"#,
         )

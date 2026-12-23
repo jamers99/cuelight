@@ -8,6 +8,7 @@
   import Programmer from './Programmer.svelte';
   import CueList from './CueList.svelte';
   import EmptyStage from './EmptyStage.svelte';
+  import ModeSwitch from './ModeSwitch.svelte';
 
   const showMode = $derived(conn.meta?.show_mode ?? false);
   let tab = $state<'run' | 'stage'>('run');
@@ -18,9 +19,8 @@
     <span class="name">{conn.state?.show.name ?? 'Cuelight'}</span>
     {#if !conn.connected}
       <span class="warn"><Icon name="dot" size={10} /> Reconnecting…</span>
-    {:else if showMode}
-      <span class="badge">Show mode</span>
     {/if}
+    <ModeSwitch />
   </header>
 
   <div class="body">
@@ -61,6 +61,8 @@
     background: var(--surface);
   }
   .name {
+    flex: 1;
+    min-width: 0;
     font-weight: 600;
     font-size: var(--fs-lg);
     overflow: hidden;
@@ -73,14 +75,7 @@
     display: inline-flex;
     align-items: center;
     gap: 4px;
-  }
-  .badge {
-    background: var(--danger);
-    color: white;
-    font-size: var(--fs-xs);
-    font-weight: 600;
-    padding: 3px 8px;
-    border-radius: 4px;
+    flex: none;
   }
   .body {
     flex: 1;

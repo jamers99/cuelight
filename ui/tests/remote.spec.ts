@@ -36,6 +36,24 @@ test('a phone joins with the code and runs the show', async ({ page, browser }, 
     await expect(page.getByRole('button', { name: 'Blackout is ON' })).toBeVisible();
     await page.getByRole('button', { name: 'Blackout is ON' }).click();
 
+    // Show mode goes on from the phone in one tap, and asks before going off.
+    const toShow = { name: 'Program mode, switch to show mode' };
+    const toProgram = { name: 'Show mode is on, switch to program mode' };
+    await p.getByRole('button', toShow).click();
+    await expect(page.getByRole('button', toProgram)).toBeVisible();
+    await p.getByRole('button', toProgram).click();
+    const leave = p.getByRole('dialog', { name: 'Leave show mode?' });
+    await expect(leave.getByText('Editing comes back on every screen.')).toBeVisible();
+    // Cancel has the focus, so a stray tap or key doesn't leave show mode.
+    await expect(leave.getByRole('button', { name: 'Cancel' })).toBeFocused();
+    await leave.getByRole('button', { name: 'Cancel' }).click();
+    await expect(leave).toHaveCount(0);
+    await expect(page.getByRole('button', toProgram)).toBeVisible();
+    await p.getByRole('button', toProgram).click();
+    await leave.getByRole('button', { name: 'Leave show mode' }).click();
+    await expect(page.getByRole('button', toShow)).toBeVisible();
+    await expect(p.getByRole('button', toShow)).toBeVisible();
+
     // A joined phone can't turn on agents.
     const answer = await p.evaluate(
       () =>
