@@ -1,10 +1,13 @@
 <script lang="ts">
   // Master fader and blackout. Both act on every light's brightness, and fades
-  // keep running underneath a blackout.
+  // keep running underneath a blackout. Blackout cuts unless the fade override
+  // is on; then it fades in that time, shown on the key.
   import { conn } from './connection.svelte';
+  import { overrideLabel } from './format';
 
   const master = $derived(conn.state?.master ?? 1);
   const blackout = $derived(conn.state?.blackout ?? false);
+  const override = $derived(conn.state?.fade_override ?? null);
 </script>
 
 <section class="live">
@@ -29,6 +32,7 @@
     aria-pressed={blackout}
   >
     {blackout ? 'Blackout is ON' : 'Blackout'}
+    {#if override !== null}<span class="time">{overrideLabel(override)}</span>{/if}
   </button>
 </section>
 
@@ -59,6 +63,16 @@
   .blackout {
     min-width: 8rem;
     flex: none;
+  }
+  .time {
+    font-family: var(--font-mono);
+    font-weight: 500;
+    text-transform: none;
+    letter-spacing: 0;
+    color: var(--accent);
+  }
+  .blackout.active .time {
+    color: inherit;
   }
   .blackout.active {
     background: var(--danger);

@@ -93,6 +93,40 @@ test('master and blackout', async ({ page }) => {
   await expectLevel(page, 'fresnel-l', 0.25);
 });
 
+test('fade override', async ({ page }) => {
+  await recordTwoCues(page);
+  await page.locator('.cues li[data-index="0"] .num').click();
+  await expect(now(page)).toContainText('Blue wash');
+  const next = page.getByTestId('next');
+  const blackout = page.locator('.live .blackout');
+  const group = page.getByRole('group', { name: 'Fade override' });
+  await expect(next).not.toContainText('→');
+  await expect(page.getByRole('button', { name: 'Fade override off' })).toHaveAttribute('aria-pressed', 'true');
+
+  // Picking a time lights it up and shows it on Next and the Blackout key.
+  await page.getByRole('button', { name: 'Fade override 5s' }).click();
+  await expect(group).toHaveClass(/(^|\s)on(\s|$)/);
+  await expect(next).toContainText('3s → 5s');
+  await expect(blackout).toContainText('5s');
+
+  // Snap: GO (saved 3 s) is instant.
+  await page.getByRole('button', { name: 'Fade override Snap' }).click();
+  await expect(next).toContainText('3s → Snap');
+  await page.getByRole('button', { name: 'GO', exact: true }).click();
+  await expect(now(page)).toContainText('Speaker');
+  await expectLevel(page, 'fresnel-l', 0.5, 1000);
+
+  // Off: back to normal, and the saved time is unchanged.
+  await page.getByRole('button', { name: 'Fade override off' }).click();
+  await expect(group).not.toHaveClass(/(^|\s)on(\s|$)/);
+  await expect(page.getByRole('button', { name: 'Blackout', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Back', exact: true }).click();
+  await expect(now(page)).toContainText('Blue wash');
+  await expect(next).toContainText('Speaker');
+  await expect(next).toContainText('3s');
+  await expect(next).not.toContainText('→');
+});
+
 test('undo takes back a recorded cue', async ({ page }) => {
   await recordTwoCues(page);
   await page.keyboard.press('Control+z');
