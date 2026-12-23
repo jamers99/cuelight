@@ -40,6 +40,8 @@ Playback rules:
   in the session: not saved, not undoable, off when the app starts. Saved
   cue times never change.
 - Live changes are temporary and clear on the next GO unless saved to a cue.
+- Record and Update during a fade save the look it's heading to, plus live
+  changes, and the fade carries on to the saved look in the time it had left.
 - Lights fading up from dark jump to their new color first.
 - Fades go by the clock, never by counting ticks.
 - Fixture channels get safe defaults, not just zero (strobe open, the light's
@@ -98,6 +100,12 @@ Decisions made while building:
 - Phones and tablets have the same Program / Show switch as the laptop
   (`ModeSwitch.svelte`). Leaving show mode from a phone or tablet asks first,
   with Cancel focused; the laptop switches straight away.
+- Every yes/no question dialog starts with Cancel focused, so Space (GO) or
+  Enter out of habit never replaces or deletes anything. Update asks first and
+  names the cue, and says which cue is live if it's another one.
+- Copy puts a copy right below the cue, with its own copy of the look and the
+  same fade, named "<name> copy" ("Cue N copy" if unnamed). It's undoable and
+  doesn't change the stage.
 - The phone layout has two tabs: Run (playback and the cue list) and Stage.
 - Where the cue list isn't editable (show mode, phones), tapping anywhere on
   a cue's row goes to it; while editing, only the number does.
