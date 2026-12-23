@@ -210,6 +210,7 @@ export type Command =
   | { type: 'clear_live'; lights?: string[] }
   | { type: 'record_cue'; name?: string }
   | { type: 'update_cue'; index: number }
+  | { type: 'copy_cue'; index: number }
   | { type: 'rename_cue'; index: number; name: string }
   | { type: 'set_cue_fade'; index: number; fade: number }
   | { type: 'delete_cue'; index: number }

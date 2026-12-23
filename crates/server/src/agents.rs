@@ -288,7 +288,7 @@ fn tools() -> Vec<Value> {
         ),
         tool(
             "record_cue",
-            "Save what's on stage as a new cue right after the current one, and make it the current cue.",
+            "Save what's on stage as a new cue right after the current one, and make it the current cue. During a fade it saves the look the fade is heading to.",
             obj(
                 json!({ "name": { "type": "string" }, "fade": fade.clone() }),
                 &[],
@@ -297,7 +297,7 @@ fn tools() -> Vec<Value> {
         ),
         tool(
             "update_cue",
-            "Save what's on stage into an existing cue, replacing its levels.",
+            "Save what's on stage into an existing cue, replacing its levels. During a fade it saves the look the fade is heading to.",
             obj(json!({ "number": number("Cue number.") }), &["number"]),
             false,
         ),
@@ -317,6 +317,12 @@ fn tools() -> Vec<Value> {
                 json!({ "from": number("Cue to move."), "to": number("Where it ends up.") }),
                 &["from", "to"],
             ),
+            false,
+        ),
+        tool(
+            "copy_cue",
+            "Copy a cue. The copy goes right below it, with the same look and fade, named \"<name> copy\". The stage doesn't change.",
+            obj(json!({ "number": number("Cue number.") }), &["number"]),
             false,
         ),
         tool(
@@ -731,6 +737,23 @@ fn run_tool(app: &Arc<App>, name: &str, args: &Value) -> Result<String, String> 
             let to = cue_index(app, args, "to")?;
             app.apply(Command::MoveCue { from, to })?;
             Ok(format!("Moved cue {} to {}", from + 1, to + 1))
+        }
+        "copy_cue" => {
+            let index = cue_index(app, args, "number")?;
+            app.apply(Command::CopyCue { index })?;
+            let name = app
+                .lock()
+                .session
+                .show
+                .cues
+                .get(index + 1)
+                .map(|c| c.name.clone())
+                .unwrap_or_default();
+            Ok(format!(
+                "Copied cue {} to cue {} \"{name}\"",
+                index + 1,
+                index + 2
+            ))
         }
         "delete_cue" => {
             let index = cue_index(app, args, "number")?;

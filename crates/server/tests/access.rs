@@ -439,6 +439,16 @@ async fn agents_set_up_a_show_over_mcp() {
     let (msg, err) = mcp.tool("record_cue", json!({"name": "Dark"})).await;
     assert!(!err && msg.contains("Every light is off"), "{msg}");
 
+    // Copying a cue puts the copy right below it.
+    let (msg, err) = mcp.tool("copy_cue", json!({"number": 1})).await;
+    assert_eq!(msg, "Copied cue 1 to cue 2 \"Night sky copy\"");
+    assert!(!err);
+    let (show, _) = mcp.tool("get_show", json!({})).await;
+    let show: Value = serde_json::from_str(&show).unwrap();
+    assert_eq!(show["cues"][1]["name"], "Night sky copy");
+    assert_eq!(show["cues"][1]["fade"], 5.0);
+    assert_eq!(show["cues"][1]["lights_on"], show["cues"][0]["lights_on"]);
+
     // A new show for another stage starts empty when asked.
     let (msg, err) = mcp
         .tool(

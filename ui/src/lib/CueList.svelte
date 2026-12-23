@@ -1,7 +1,7 @@
 <script lang="ts">
-  // The cue list: jump to a cue, rename, set fades, reorder, delete.
+  // The cue list: jump to a cue, rename, set fades, update, copy, reorder, delete.
   import { conn } from './connection.svelte';
-  import { dialogs } from './dialogs.svelte';
+  import { deleteCue, updateCue } from './cues';
   import Icon from './Icon.svelte';
   import { pad, seconds } from './format';
 
@@ -31,13 +31,6 @@
   function setFade(i: number, value: string) {
     const fade = Number(value);
     if (Number.isFinite(fade) && fade >= 0) conn.send({ type: 'set_cue_fade', index: i, fade });
-  }
-
-  async function remove(i: number) {
-    const cue = cues[i];
-    if (await dialogs.confirm(`Delete cue ${i + 1}?`, { body: cue.name, ok: 'Delete', danger: true })) {
-      conn.send({ type: 'delete_cue', index: i });
-    }
   }
 
   function focusOnMount(el: HTMLInputElement) {
@@ -108,10 +101,11 @@
           {#if i === current}<span class="tag">Live</span>{:else if i === next}<span class="tag">Next</span>{/if}
           {#if editable}
             <span class="actions">
-              <button class="icon" onclick={() => conn.send({ type: 'update_cue', index: i })} title="Save what's on stage into this cue" tabindex="-1">Update</button>
+              <button class="icon" onclick={() => updateCue(i)} title="Save what's on stage into this cue" tabindex="-1">Update</button>
+              <button class="icon" onclick={() => conn.send({ type: 'copy_cue', index: i })} title="Copy this cue to just below it" tabindex="-1">Copy</button>
               <button class="icon" onclick={() => conn.send({ type: 'move_cue', from: i, to: i - 1 })} disabled={i === 0} title="Move up" aria-label="Move up" tabindex="-1"><Icon name="up" size={14} /></button>
               <button class="icon" onclick={() => conn.send({ type: 'move_cue', from: i, to: i + 1 })} disabled={i === cues.length - 1} title="Move down" aria-label="Move down" tabindex="-1"><Icon name="down" size={14} /></button>
-              <button class="icon danger" onclick={() => remove(i)} title="Delete" aria-label="Delete" tabindex="-1"><Icon name="x" size={14} /></button>
+              <button class="icon danger" onclick={() => deleteCue(i)} title="Delete" aria-label="Delete" tabindex="-1"><Icon name="x" size={14} /></button>
             </span>
             <label class="fade" title="Fade time in seconds">
               <input

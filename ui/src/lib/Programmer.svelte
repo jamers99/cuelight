@@ -2,6 +2,7 @@
   // Pick lights, set brightness and color, then record a cue. Changes here are
   // live on stage and clear on the next GO unless recorded.
   import { conn } from './connection.svelte';
+  import { updateCue } from './cues';
   import { selection } from './selection.svelte';
   import ColorMixer from './ColorMixer.svelte';
   import { hasColor, quickPicks } from './lights';
@@ -95,7 +96,7 @@
     />
     <button class="primary" onclick={record}>Record new cue</button>
     <button
-      onclick={() => current !== null && conn.send({ type: 'update_cue', index: current })}
+      onclick={() => current !== null && updateCue(current)}
       disabled={current === null || liveCount === 0}
       tabindex="-1"
       title="Save these changes into the live cue">Update cue {current !== null ? current + 1 : ''}</button
