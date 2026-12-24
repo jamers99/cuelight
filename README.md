@@ -42,6 +42,18 @@ To hurry or stretch fades on the night, use **Fade** under GO: Snap, 2s, 5s
 or 10s makes every fade take that time (Blackout too) until you set it back to
 Cue, which uses each cue's own time. The saved cue times don't change.
 
+### Line check
+
+Before the audience arrives, use **Line check** to find a DMX cable that isn't
+plugged in. It brings up one light at a time at full, in the order the cable
+reaches them, and shows its name and address. Start it from the laptop's top
+bar, or from **Stage** on a phone while you stand by the lights. Pause, go back
+or on, and press **This one didn't light** for a hint about where to look. The
+app can't see the lights: DMX only goes one way, so you're the one watching.
+
+It goes by DMX address until you set the **Cable order** under Fixtures. When
+it ends, the stage goes back to how it was. It can't run in show mode.
+
 ## Phones and tablets
 
 Press **Connect** and turn on **Phones and tablets**. On the same Wi-Fi, scan

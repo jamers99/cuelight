@@ -14,14 +14,15 @@ Built: the engine, simulator and ENTTEC output, scenes and cues, show files,
 the Tauri window, agent control over MCP (for setup), fixture setup, the phone
 and tablet remote with a QR code, the lighting-desk design, installers (mise
 plus `cuelight install` on Linux, NSIS on Windows), APC mini mk2 pads and
-faders, and inputs and outputs as plug-ins (controller profile files, output
-plug-ins, the separate on-screen controller).
+faders, inputs and outputs as plug-ins (controller profile files, output
+plug-ins, the separate on-screen controller), and the line check.
 Confirmed on the real gear (Dec 22, 2026): the ENTTEC output, reconnecting
 after an unplug, the Pro holding its look while the app restarts, the EVE
 F-50Z, the phone remote, and a real release through mise. The EVE's strobe and
 dimmer speed ranges are still guesses (see its fixture file).
 Not yet tried: a real Claude Code client, a real Windows install, the APC
-mini mk2, and whether Omarchy honours the new ScreenSaver lock in show mode.
+mini mk2, the line check on real lights, and whether Omarchy honours the new
+ScreenSaver lock in show mode.
 James may only use the APC for fading by hand (issue #4), so don't build more
 for it unasked.
 
@@ -47,6 +48,30 @@ Playback rules:
 - Fades go by the clock, never by counting ticks.
 - Fixture channels get safe defaults, not just zero (strobe open, the light's
   own dimmer smoothing off so it doesn't fight the fades).
+
+Line check (`crates/engine/src/linecheck.rs`):
+
+- One light at a time in cable order, full white, 2.5 s each. It's a layer over
+  the output only, past master and blackout. The cue, live changes, fades and
+  undo carry on underneath, and nothing about it is saved, so a crash comes
+  back at the cue.
+- Refused in show mode in `App::apply`, where every way in meets, and turning
+  show mode on ends it. Agents have no tool for it.
+- GO, Back, going to a cue, start from the top and Blackout (on or off) end it
+  first and then act as normal. Live changes, Record and Update are refused
+  while it runs, since nobody could see them. Master and the fade override
+  just change for after.
+- It belongs to no screen: every screen shows it and can stop it, and it goes
+  on if the one that started it leaves. On hold with nobody touching it for 10
+  minutes, it ends by itself.
+- DMX is one-way, so the app never says a light failed, only that the person
+  marked it. Marking holds on that light. The hint points at the cable into the
+  first dark light, or at the light itself once a later one had its turn
+  without being marked.
+- The cable order is `Show::cable_order`, apart from `lights`, whose order
+  controller faders go by. Empty means by address; new lights go on the end.
+  Lights the app can't bring up are left out of the check but still count as
+  the light before.
 
 Decisions made while building:
 
