@@ -44,17 +44,10 @@ Cue, which uses each cue's own time. The saved cue times don't change.
 
 ### Preshow check
 
-Before the audience arrives, use **Preshow check** to make sure every light
-comes on. It brings up one light at a time at full, in the order the DMX cable
-reaches them, and shows its name and address. Press **Yes, it's on** or **No**
-for each one (**Previous** goes back). Start it from the laptop's top bar, or
-from **Stage** on a phone while you stand by the lights. The app can't see the
-lights: DMX only goes one way, so you're the one watching.
-
-At the end you get the list, and for each light that didn't come on, where to
-look: the cable into it, or the light's own address, mode and power. It goes by
-DMX address until you set the **Cable order** under Fixtures. When it ends, the
-stage goes back to how it was. It can't run in show mode.
+Press **Preshow check** (top bar on the laptop, **Stage** on a phone) to bring
+up one light at a time at full, in DMX address order, and answer **Yes, it's
+on** or **No** for each. At the end, each light that didn't come on gets a hint
+where to look. Stop or Close puts the stage back as it was. Not in show mode.
 
 ## Phones and tablets
 

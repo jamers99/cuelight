@@ -15,8 +15,8 @@
   import JoinScreen from './lib/JoinScreen.svelte';
   import PhoneLayout from './lib/PhoneLayout.svelte';
   import Dialog from './lib/Dialog.svelte';
-  import LineCheck from './lib/LineCheck.svelte';
   import EmptyStage from './lib/EmptyStage.svelte';
+  import LineCheck from './lib/LineCheck.svelte';
 
   let showDmx = $state(false);
   let view = $state<'cues' | 'fixtures'>('cues');
@@ -27,7 +27,6 @@
   const phone = $derived(width < 700);
   const laptop = $derived(!!conn.session && !conn.remote);
   const agentBusy = $derived(laptop && !!meta?.agents.on && !!meta?.agents.busy);
-  const checking = $derived(!!conn.state?.line_check?.light);
   const noLights = $derived(conn.state?.show.lights.length === 0);
 
   // Show mode is for running the show, so it always shows the cues.
@@ -108,9 +107,7 @@
       </div>
     {/if}
 
-    {#if conn.state?.line_check}
-      <div class="check"><LineCheck /></div>
-    {/if}
+    {#if conn.state?.check}<div class="check"><LineCheck /></div>{/if}
 
     {#if !conn.state}
       <div class="loading muted">Connecting to the lights…</div>
@@ -129,8 +126,7 @@
               />
             {/if}
           </section>
-          <!-- The lights can't be changed during the preshow check. -->
-          {#if !showMode && !checking}
+          {#if !showMode}
             <Programmer />
           {/if}
           {#if showDmx && !showMode}

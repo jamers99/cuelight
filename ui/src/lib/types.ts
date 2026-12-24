@@ -75,8 +75,6 @@ export interface Show {
   version: number;
   name: string;
   lights: Light[];
-  /** As saved; missing goes by address. `State.cable_order` is always whole. */
-  cable_order?: string[];
   scenes: Scene[];
   cues: Cue[];
   settings: { back_fade: number; default_fade: number };
@@ -95,33 +93,10 @@ export interface State {
   can_undo: boolean;
   can_redo: boolean;
   info: Record<string, LightInfo>;
-  /** Every light's id in the order the DMX cable reaches them. */
-  cable_order: string[];
   patch_problems: string[];
-  /** The line check that's running, or its results until they're closed. */
-  line_check: LineCheckState | null;
+  /** The preshow check, or its results: the light that's up is lights[answers.length]. */
+  check: { lights: string[]; answers: boolean[] } | null;
 }
-
-export interface LineCheckState {
-  /** The light that's up; null once every light has an answer. */
-  light: string | null;
-  /** Which one it is, from 1. */
-  position: number;
-  count: number;
-  /** The answers so far, in cable order. */
-  answers: Answer[];
-  /** Lights the app can't bring up. */
-  skipped: string[];
-}
-
-/** A light that didn't come on, and where to look. */
-export type DarkLight = { light: string; works: false } & (
-  | { look_at: 'cable'; before: string | null }
-  | { look_at: 'light' }
-  | { look_at: 'after'; first: string }
-);
-
-export type Answer = { light: string; works: true } | DarkLight;
 
 export interface OutputStatus {
   ok: boolean;
@@ -285,11 +260,8 @@ export type Command =
       reset_beam?: boolean;
     }
   | { type: 'remove_light'; id: string }
-  | { type: 'set_cable_order'; lights: string[] }
-  | { type: 'start_line_check' }
-  | { type: 'answer_line_check'; light: string; works: boolean }
-  | { type: 'previous_line_check' }
-  | { type: 'stop_line_check' }
+  | { type: 'start_check' | 'previous_check' | 'stop_check' }
+  | { type: 'answer_check'; light: string; works: boolean }
   | { type: 'set_agents'; on: boolean }
   | { type: 'new_agent_token' }
   | { type: 'set_remote'; on: boolean }

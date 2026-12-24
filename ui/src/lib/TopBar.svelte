@@ -1,7 +1,6 @@
 <script lang="ts">
   import { conn } from './connection.svelte';
   import { dialogs } from './dialogs.svelte';
-  import { startLineCheck } from './linecheck';
   import Icon from './Icon.svelte';
   import ModeSwitch from './ModeSwitch.svelte';
 
@@ -16,8 +15,6 @@
   const showMode = $derived(meta?.show_mode ?? false);
   const remoteOn = $derived(meta?.remote.on ?? false);
   const agentsOn = $derived(meta?.agents.on ?? false);
-
-  const checking = $derived(!!st?.line_check?.light);
 
   let menu = $state<null | 'file' | 'output'>(null);
 
@@ -142,9 +139,9 @@
       <button class="icon" onclick={() => conn.send({ type: 'undo' })} disabled={!st?.can_undo} title="Undo (Ctrl+Z)" aria-label="Undo" tabindex="-1"><Icon name="undo" size={15} /></button>
       <button class="icon" onclick={() => conn.send({ type: 'redo' })} disabled={!st?.can_redo} title="Redo (Ctrl+Shift+Z)" aria-label="Redo" tabindex="-1"><Icon name="redo" size={15} /></button>
       <button
-        class={['led', { on: checking }]}
-        onclick={startLineCheck}
-        disabled={checking || !st?.show.lights.length}
+        class={['led', { on: !!st?.check }]}
+        onclick={() => conn.send({ type: 'start_check' })}
+        disabled={!!st?.check || !st?.show.lights.length}
         title="Bring up one light at a time and check it comes on"
         tabindex="-1">Preshow check</button
       >

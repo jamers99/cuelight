@@ -388,23 +388,6 @@ async fn agents_set_up_a_show_over_mcp() {
     send(&mut ws, json!({"type": "set_show_mode", "on": false})).await;
     state_where(&mut ws, |v| v["meta"]["show_mode"] == false).await;
 
-    // Agents can't start a line check, or change the lights during one.
-    let tools = mcp.rpc("tools/list", json!({})).await.body;
-    assert!(!tools.contains("start_line_check") && !tools.contains("cable_order"));
-    let (msg, err) = mcp.tool("start_line_check", json!({})).await;
-    assert!(err && msg.contains("no tool"), "{msg}");
-    let running_check = |v: &Value| v["state"]["line_check"].is_object();
-    send(&mut ws, json!({"type": "start_line_check"})).await;
-    state_where(&mut ws, running_check).await;
-    let (stage, _) = mcp.tool("get_stage", json!({})).await;
-    assert!(stage.contains("\"line_check\": true"), "{stage}");
-    let (msg, err) = mcp
-        .tool("set_lights", json!({"all": true, "intensity": 50}))
-        .await;
-    assert!(err && msg.contains("preshow check"), "{msg}");
-    send(&mut ws, json!({"type": "stop_line_check"})).await;
-    state_where(&mut ws, |v| !running_check(v)).await;
-
     // The app's "Color lights" and "White lights" buttons work as groups too.
     let (show, _) = mcp.tool("get_show", json!({})).await;
     let show: Value = serde_json::from_str(&show).unwrap();
@@ -582,9 +565,19 @@ async fn phones_join_with_the_code() {
     state_where(&mut laptop, |v| v["state"]["fade_override"] == 2.0).await;
     send(&mut phone, json!({"type": "set_fade_override"})).await;
     state_where(&mut laptop, |v| v["state"]["fade_override"].is_null()).await;
+    // It can run the preshow check, which the laptop sees. Show mode ends it
+    // and won't start another.
+    send(&mut phone, json!({"type": "start_check"})).await;
+    state_where(&mut laptop, |v| v["state"]["check"].is_object()).await;
     // It can switch show mode on and off.
     send(&mut phone, json!({"type": "set_show_mode", "on": true})).await;
-    state_where(&mut laptop, |v| v["meta"]["show_mode"] == true).await;
+    state_where(&mut laptop, |v| {
+        v["meta"]["show_mode"] == true && v["state"]["check"].is_null()
+    })
+    .await;
+    send(&mut phone, json!({"type": "start_check"})).await;
+    let err = next_of(&mut phone, "error").await;
+    assert!(err["message"].as_str().unwrap().contains("show mode"));
     send(&mut phone, json!({"type": "set_show_mode", "on": false})).await;
     state_where(&mut laptop, |v| v["meta"]["show_mode"] == false).await;
     send(&mut phone, json!({"type": "set_agents", "on": true})).await;
@@ -622,17 +615,6 @@ async fn phones_join_with_the_code() {
             .iter()
             .any(|f| f["model"] == "Generic RGB")
     );
-
-    // A phone can run the preshow check, and the laptop can stop it.
-    send(&mut phone, json!({"type": "start_line_check"})).await;
-    send(
-        &mut phone,
-        json!({"type": "answer_line_check", "light": "fresnel-l", "works": true}),
-    )
-    .await;
-    state_where(&mut laptop, |v| v["state"]["line_check"]["position"] == 2).await;
-    send(&mut laptop, json!({"type": "stop_line_check"})).await;
-    state_where(&mut phone, |v| v["state"]["line_check"].is_null()).await;
 
     // Forgetting devices drops the phone straight away.
     send(&mut laptop, json!({"type": "forget_devices"})).await;

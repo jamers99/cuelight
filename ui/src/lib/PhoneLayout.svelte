@@ -10,10 +10,8 @@
   import EmptyStage from './EmptyStage.svelte';
   import LineCheck from './LineCheck.svelte';
   import ModeSwitch from './ModeSwitch.svelte';
-  import { startLineCheck } from './linecheck';
 
   const showMode = $derived(conn.meta?.show_mode ?? false);
-  const check = $derived(conn.state?.line_check ?? null);
   let tab = $state<'run' | 'stage'>('run');
 </script>
 
@@ -27,9 +25,9 @@
   </header>
 
   <div class="body">
-    {#if check}<LineCheck compact />{/if}
-    {#if check?.light}
-      <!-- Just the check while it runs: a stray tap on GO would end it. -->
+    <!-- Just the check while it's up: a stray tap on GO would end it. -->
+    {#if conn.state?.check}
+      <LineCheck />
     {:else if tab === 'run'}
       <section class="panel run" aria-label="Playback">
         <Playback compact />
@@ -42,10 +40,8 @@
         {#if conn.state?.show.lights.length === 0 && !showMode}<EmptyStage />{/if}
       </section>
       {#if !showMode}
-        <button
-          class="led check"
-          onclick={startLineCheck}
-          disabled={!conn.state?.show.lights.length}>Preshow check</button
+        <button class="led start" onclick={() => conn.send({ type: 'start_check' })} disabled={!conn.state?.show.lights.length}
+          >Preshow check</button
         >
         <Programmer />
       {/if}
@@ -109,7 +105,7 @@
     position: relative;
     padding: 10px;
   }
-  .check {
+  .start {
     flex: none;
     min-height: 44px;
   }

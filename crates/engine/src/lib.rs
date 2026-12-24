@@ -5,7 +5,6 @@
 //! **cue** is a step in the cue list that plays a scene with a fade time.
 
 pub mod fixture;
-pub mod linecheck;
 pub mod patch;
 pub mod playback;
 pub mod render;

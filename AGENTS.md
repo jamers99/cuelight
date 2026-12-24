@@ -49,30 +49,19 @@ Playback rules:
 - Fixture channels get safe defaults, not just zero (strobe open, the light's
   own dimmer smoothing off so it doesn't fight the fades).
 
-Preshow check (the line check in code, `crates/engine/src/linecheck.rs`):
+Preshow check (`Check` in `crates/engine/src/session.rs`):
 
-- A checklist: one light at a time in cable order, full white, and the person
-  answers Yes or No for each; Previous goes back to answer one again. No
-  timer. An answer names its light, and one for a light that isn't up (a
-  double tap on a phone) is ignored. It's a layer over the output only, past master and blackout. The
-  cue, live changes, fades and undo carry on underneath, and nothing about it
-  is saved, so a crash comes back at the cue.
-- Refused in show mode in `App::apply`, where every way in meets, and turning
-  show mode on ends it. Agents have no tool for it.
-- GO, Back, going to a cue, start from the top and Blackout (on or off) end it
-  first and then act as normal. Live changes, Record and Update are refused
-  while it runs, since nobody could see them. Master and the fade override
-  just change for after. A change to which lights it would check ends it.
-- It belongs to no screen: every screen shows it and can answer or stop it.
-- After the last light the results stay up until closed: every light, on or
-  not. DMX is one-way, so these are the person's answers. Each No points at
-  the cable into it (from the light before, or the ENTTEC box), at the light
-  itself (address, mode, power) when one further along came on, or at an
-  earlier No to sort out first.
-- The cable order is `Show::cable_order`, apart from `lights`, whose order
-  controller faders go by. Empty means by address; new lights go on the end.
-  Lights the app can't bring up are left out of the check but still count as
-  the light before.
+- One light at a time in DMX address order, alone at full white past master
+  and blackout, and the person answers Yes or No (Previous goes back). An
+  answer names its light, so a double tap is ignored. Lights the app can't
+  bring up are left out. It only replaces the output: nothing underneath
+  changes and nothing is saved.
+- Any other command but master and the fade override ends it first, then runs
+  as normal. Refused in show mode (`App::apply`), and show mode ends it.
+- The results stay up until closed. The hints (`ui/src/lib/linecheck.ts`)
+  point at the cable from the light before by address (or the ENTTEC box), at
+  the light's own address, mode and power if a later one came on, or at the
+  first No to sort out first.
 
 Decisions made while building:
 

@@ -368,7 +368,6 @@ impl App {
                 let name = path.file_stem().unwrap().to_string_lossy().into_owned();
                 let mut show = Show::empty(&name);
                 show.lights = inner.session.show.lights.clone();
-                show.cable_order = inner.session.show.cable_order.clone();
                 inner.session.replace_show(show);
                 inner.show_path = path;
                 // Unsaved until it is, so autosave tries again if this fails.
@@ -525,7 +524,7 @@ impl App {
         let mut inner = self.lock();
         // Every way in (screens, phones, agents, controllers) comes through
         // here, and show mode ends a running check, so the two never overlap.
-        if cmd == Command::StartLineCheck && inner.inhibitor.is_some() {
+        if cmd == Command::StartCheck && inner.inhibitor.is_some() {
             return Err("turn off show mode to run the preshow check".into());
         }
         let outcome = inner.session.apply(cmd, now)?;
