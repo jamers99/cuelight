@@ -194,7 +194,7 @@ fn tools() -> Vec<Value> {
         ),
         tool(
             "get_stage",
-            "What's on stage right now: each light's brightness (0-100) and color, the current and next cue, master, blackout, whether a fade is running and the fade override (seconds every fade takes, 0 for a snap, null when off).",
+            "What's on stage right now: each light's brightness (0-100) and color, the current and next cue, master, blackout, whether a fade is running and the fade override (seconds every fade takes, 0 for a snap, null when off). While line_check is true, someone is checking the DMX cables: the stage shows one light at a time instead, and the lights can't be changed.",
             obj(json!({}), &[]),
             true,
         ),
@@ -967,6 +967,7 @@ fn get_stage(app: &App) -> String {
         "master": pct(session.master()),
         "blackout": session.blackout(),
         "fade_override": session.fade_override(),
+        "line_check": session.line_check_running(),
         "lights": lights,
     });
     serde_json::to_string_pretty(&out).unwrap_or_default()

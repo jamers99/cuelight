@@ -388,6 +388,23 @@ async fn agents_set_up_a_show_over_mcp() {
     send(&mut ws, json!({"type": "set_show_mode", "on": false})).await;
     state_where(&mut ws, |v| v["meta"]["show_mode"] == false).await;
 
+    // Agents can't start a line check, or change the lights during one.
+    let tools = mcp.rpc("tools/list", json!({})).await.body;
+    assert!(!tools.contains("start_line_check") && !tools.contains("cable_order"));
+    let (msg, err) = mcp.tool("start_line_check", json!({})).await;
+    assert!(err && msg.contains("no tool"), "{msg}");
+    let running_check = |v: &Value| v["state"]["line_check"].is_object();
+    send(&mut ws, json!({"type": "start_line_check"})).await;
+    state_where(&mut ws, running_check).await;
+    let (stage, _) = mcp.tool("get_stage", json!({})).await;
+    assert!(stage.contains("\"line_check\": true"), "{stage}");
+    let (msg, err) = mcp
+        .tool("set_lights", json!({"all": true, "intensity": 50}))
+        .await;
+    assert!(err && msg.contains("line check"), "{msg}");
+    send(&mut ws, json!({"type": "stop_line_check"})).await;
+    state_where(&mut ws, |v| !running_check(v)).await;
+
     // The app's "Color lights" and "White lights" buttons work as groups too.
     let (show, _) = mcp.tool("get_show", json!({})).await;
     let show: Value = serde_json::from_str(&show).unwrap();
@@ -605,6 +622,35 @@ async fn phones_join_with_the_code() {
             .iter()
             .any(|f| f["model"] == "Generic RGB")
     );
+
+    // A phone can start a line check, but not in show mode.
+    send(&mut phone, json!({"type": "set_show_mode", "on": true})).await;
+    state_where(&mut phone, |v| v["meta"]["show_mode"] == true).await;
+    send(&mut phone, json!({"type": "start_line_check"})).await;
+    let err = next_of(&mut phone, "error").await;
+    assert!(err["message"].as_str().unwrap().contains("show mode"));
+    send(&mut phone, json!({"type": "set_show_mode", "on": false})).await;
+    state_where(&mut laptop, |v| v["meta"]["show_mode"] == false).await;
+    send(&mut phone, json!({"type": "start_line_check"})).await;
+    send(&mut phone, json!({"type": "hold_line_check", "on": true})).await;
+    let held = |v: &Value| v["state"]["line_check"]["held"] == true;
+    state_where(&mut laptop, held).await;
+    // The phone goes to sleep: the check waits, and the laptop can stop it.
+    drop(phone);
+    tokio::time::sleep(Duration::from_secs(3)).await;
+    let mut other = connect(running.addr, &[]).await.unwrap();
+    let st = next_of(&mut other, "state").await;
+    assert!(held(&st) && st["state"]["line_check"]["ended"].is_null());
+    send(&mut other, json!({"type": "stop_line_check"})).await;
+    state_where(&mut laptop, |v| v["state"]["line_check"].is_null()).await;
+    // Back again, the phone can stop one too.
+    let mut phone = connect(lan, &[("Origin", &origin), ("Cookie", &cookie)])
+        .await
+        .unwrap();
+    send(&mut phone, json!({"type": "start_line_check"})).await;
+    state_where(&mut laptop, |v| v["state"]["line_check"].is_object()).await;
+    send(&mut phone, json!({"type": "stop_line_check"})).await;
+    state_where(&mut laptop, |v| v["state"]["line_check"].is_null()).await;
 
     // Forgetting devices drops the phone straight away.
     send(&mut laptop, json!({"type": "forget_devices"})).await;

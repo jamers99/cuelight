@@ -648,3 +648,153 @@ async fn saved_colors_are_shared_and_kept() {
     running.shutdown().await;
     let _ = std::fs::remove_dir_all(data);
 }
+
+/// One cue live, saved, and nothing left to write.
+async fn settled_on_a_cue(ws: &mut Ws) -> Value {
+    next_of(ws, "state").await;
+    for cmd in [
+        json!({"type":"set_live","lights":["q12-ll"],"intensity":1.0}),
+        json!({"type":"record_cue","name":"One"}),
+        json!({"type":"set_live","lights":["fresnel-r"],"intensity":0.6}),
+        json!({"type":"set_master","value":0.5}),
+        json!({"type":"save"}),
+    ] {
+        send(ws, cmd).await;
+    }
+    state_where(ws, |v| {
+        v["meta"]["unsaved"] == false && near(&v["state"]["master"], 0.5)
+    })
+    .await;
+    frame_where(ws, |f| f["dmx"][17] == 128 && f["dmx"][50] == 77).await
+}
+
+fn check_on(v: &Value) -> &str {
+    v["state"]["line_check"]["light"].as_str().unwrap_or("")
+}
+
+#[tokio::test]
+async fn a_line_check_covers_the_stage_and_leaves_no_trace() {
+    let data = temp_dir("linecheck");
+    let running = server::start(config(&data)).await.unwrap();
+    let mut ws = connect(&format!("ws://{}/ws", running.addr)).await;
+    let before = settled_on_a_cue(&mut ws).await;
+    let files = || {
+        (
+            std::fs::read_to_string(data.join("resume.json")).unwrap(),
+            std::fs::read_to_string(data.join("shows/My show.json")).unwrap(),
+        )
+    };
+    let saved = files();
+
+    // It starts with the first light alone at full, whatever master says, and
+    // moves on by itself.
+    send(&mut ws, json!({"type":"start_line_check"})).await;
+    let st = state_where(&mut ws, |v| check_on(v) == "fresnel-l").await;
+    assert_eq!(st["state"]["line_check"]["count"], 6);
+    let f = frame_where(&mut ws, |f| f["dmx"][0] == 255).await;
+    assert_eq!(light(&f, "q12-ll")["intensity"], 0.0);
+    state_where(&mut ws, |v| check_on(v) == "q12-ll").await;
+
+    // Longer than autosave waits, and there's still nothing to save.
+    send(&mut ws, json!({"type":"hold_line_check","on":true})).await;
+    tokio::time::sleep(Duration::from_millis(2200)).await;
+    send(
+        &mut ws,
+        json!({"type":"mark_line_check","light":"q12-ll","dark":true}),
+    )
+    .await;
+    let st = state_where(&mut ws, |v| {
+        v["state"]["line_check"]["dark"][0]["light"] == "q12-ll"
+    })
+    .await;
+    assert_eq!(st["state"]["line_check"]["dark"][0]["before"], "fresnel-l");
+    assert_eq!(st["meta"]["unsaved"], false);
+    assert_eq!(st["state"]["current"], 0);
+    assert_eq!(st["state"]["live"], json!(["fresnel-r"]));
+    assert_eq!(files(), saved);
+
+    // A crash now comes back at the cue, not in the check.
+    let crash = temp_dir("linecheck-crash");
+    std::fs::create_dir_all(crash.join("shows")).unwrap();
+    std::fs::write(crash.join("shows/My show.json"), &saved.1).unwrap();
+    std::fs::write(
+        crash.join("resume.json"),
+        files()
+            .0
+            .replace(data.to_str().unwrap(), crash.to_str().unwrap()),
+    )
+    .unwrap();
+    let again = server::start(config(&crash)).await.unwrap();
+    let mut other = connect(&format!("ws://{}/ws", again.addr)).await;
+    let st = next_of(&mut other, "state").await;
+    assert_eq!(st["state"]["current"], 0);
+    assert!(st["state"]["line_check"].is_null());
+    let f = next_of(&mut other, "frame").await;
+    assert_eq!((&f["dmx"][0], &f["dmx"][17]), (&json!(0), &json!(128)));
+    again.shutdown().await;
+    let _ = std::fs::remove_dir_all(crash);
+
+    // Stopping puts every channel back.
+    send(&mut ws, json!({"type":"stop_line_check"})).await;
+    frame_where(&mut ws, |f| f["dmx"] == before["dmx"]).await;
+    assert_eq!(files(), saved);
+    running.shutdown().await;
+    let _ = std::fs::remove_dir_all(data);
+}
+
+#[tokio::test]
+async fn show_mode_ends_a_line_check_and_blocks_a_new_one() {
+    let data = temp_dir("linecheck-show");
+    let running = server::start(config(&data)).await.unwrap();
+    let mut ws = connect(&format!("ws://{}/ws", running.addr)).await;
+    let before = settled_on_a_cue(&mut ws).await;
+    send(&mut ws, json!({"type":"start_line_check"})).await;
+    send(&mut ws, json!({"type":"hold_line_check","on":true})).await;
+    state_where(&mut ws, |v| v["state"]["line_check"]["held"] == true).await;
+
+    send(&mut ws, json!({"type":"set_show_mode","on":true})).await;
+    let st = state_where(&mut ws, |v| v["meta"]["show_mode"] == true).await;
+    assert!(st["state"]["line_check"].is_null());
+    assert_eq!(st["state"]["current"], 0);
+    frame_where(&mut ws, |f| f["dmx"] == before["dmx"]).await;
+
+    send(&mut ws, json!({"type":"start_line_check"})).await;
+    let e = next_of(&mut ws, "error").await;
+    assert_eq!(e["message"], "turn off show mode to run a line check");
+    let f = next_of(&mut ws, "frame").await;
+    assert_eq!(f["dmx"], before["dmx"]);
+
+    // Off again, and it works. Opening a show ends it too.
+    send(&mut ws, json!({"type":"set_show_mode","on":false})).await;
+    state_where(&mut ws, |v| v["meta"]["show_mode"] == false).await;
+    send(&mut ws, json!({"type":"start_line_check"})).await;
+    state_where(&mut ws, |v| check_on(v) == "fresnel-l").await;
+    send(&mut ws, json!({"type":"new_show","name":"Other"})).await;
+    let st = state_where(&mut ws, |v| v["meta"]["show_file"] == "Other").await;
+    assert!(st["state"]["line_check"].is_null());
+    running.shutdown().await;
+    let _ = std::fs::remove_dir_all(data);
+}
+
+#[tokio::test]
+async fn cable_order_is_saved_and_goes_with_the_lights() {
+    let data = temp_dir("cable");
+    let running = server::start(config(&data)).await.unwrap();
+    let mut ws = connect(&format!("ws://{}/ws", running.addr)).await;
+    let st = next_of(&mut ws, "state").await;
+    let mut order = st["state"]["cable_order"].as_array().unwrap().clone();
+    assert_eq!(order[0], "fresnel-l");
+    order.reverse();
+    send(&mut ws, json!({"type":"set_cable_order","lights":order})).await;
+    state_where(&mut ws, |v| v["meta"]["unsaved"] == true).await;
+    state_where(&mut ws, |v| v["meta"]["unsaved"] == false).await;
+    let saved = std::fs::read(data.join("shows/My show.json")).unwrap();
+    let saved: Value = serde_json::from_slice(&saved).unwrap();
+    assert_eq!(saved["cable_order"], json!(order));
+    // A new show on the same lights has them plugged in the same way.
+    send(&mut ws, json!({"type":"new_show","name":"Next"})).await;
+    let st = state_where(&mut ws, |v| v["meta"]["show_file"] == "Next").await;
+    assert_eq!(st["state"]["cable_order"], json!(order));
+    running.shutdown().await;
+    let _ = std::fs::remove_dir_all(data);
+}

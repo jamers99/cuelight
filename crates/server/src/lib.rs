@@ -523,6 +523,11 @@ impl App {
     pub fn apply(&self, cmd: Command) -> Result<(), String> {
         let now = self.now();
         let mut inner = self.lock();
+        // Every way in (screens, phones, agents, controllers) comes through
+        // here, and show mode ends a running check, so the two never overlap.
+        if cmd == Command::StartLineCheck && inner.inhibitor.is_some() {
+            return Err("turn off show mode to run a line check".into());
+        }
         let outcome = inner.session.apply(cmd, now)?;
         if outcome.show_changed {
             inner.dirty = true;
@@ -891,8 +896,9 @@ async fn engine_loop(app: Arc<App>) {
     loop {
         tick.tick().await;
         let now = app.now();
-        let (json, status) = {
-            let inner = app.lock();
+        let (json, status, moved_on) = {
+            let mut inner = app.lock();
+            let moved_on = inner.session.tick(now);
             let (universe, frame) = inner.session.frame(now);
             inner.output.send(&universe);
             let used = inner
@@ -909,10 +915,10 @@ async fn engine_loop(app: Arc<App>) {
                 "frame": frame,
                 "dmx": &universe[..used],
             });
-            (msg.to_string(), inner.output.status())
+            (msg.to_string(), inner.output.status(), moved_on)
         };
         app.frame.send_replace(Arc::from(json));
-        if last_status.as_ref() != Some(&status) {
+        if moved_on || last_status.as_ref() != Some(&status) {
             last_status = Some(status);
             app.bump();
         }
@@ -954,5 +960,56 @@ impl controllers::midi::Host for App {
 
     fn closed(&self) -> bool {
         self.closed.load(Ordering::Relaxed)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use controllers::midi::Host;
+
+    fn app() -> App {
+        App {
+            inner: Mutex::new(Inner {
+                session: Session::new(Show::church_rig("t"), Library::builtin()),
+                output: Box::new(Simulator),
+                enttec_port: None,
+                show_path: PathBuf::new(),
+                dirty: false,
+                last_change: Instant::now(),
+                saved_once: false,
+                last_save_error: None,
+                resumed: None,
+                open_problem: None,
+                inhibitor: None,
+                resume_written: None,
+            }),
+            started: Instant::now(),
+            // Never made, so nothing gets written.
+            data_dir: PathBuf::from("/nonexistent/cuelight-test"),
+            allowed_origins: vec![],
+            revision: watch::channel(0).0,
+            frame: watch::channel(Arc::from("{}")).0,
+            access: Mutex::new(Access::default()),
+            remote_gate: watch::channel(0).0,
+            port: 0,
+            ui_dir: None,
+            lan_addrs: None,
+            controller: Mutex::new(None),
+            profiles: vec![],
+            profile_problems: vec![],
+            closed: AtomicBool::new(false),
+        }
+    }
+
+    #[test]
+    fn a_controller_cant_start_a_line_check_in_show_mode() {
+        let app = app();
+        app.lock().inhibitor = Some(Inhibitor::none());
+        Host::run(&app, Command::StartLineCheck);
+        assert!(!app.lock().session.line_check_running());
+        app.lock().inhibitor = None;
+        Host::run(&app, Command::StartLineCheck);
+        assert!(app.lock().session.line_check_running());
     }
 }

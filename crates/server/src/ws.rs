@@ -293,6 +293,8 @@ fn server_command(app: &Arc<App>, cmd: ServerCommand) -> Result<(), String> {
                     Some(new)
                 } else {
                     inner.inhibitor = Some(new);
+                    // The stage goes back to the cue, ready for the show.
+                    inner.session.clear_line_check();
                     None
                 }
             } else {
