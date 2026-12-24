@@ -52,10 +52,9 @@ pub fn can_light(light: &Light, lib: &Library) -> bool {
     let mut alone = Show::empty("");
     alone.lights.push(light.clone());
     let universe = render_solo(&alone, lib, &light.id);
-    lib.channels_for(&light.fixture).is_some()
-        && simulate(&alone, lib, &universe)
-            .iter()
-            .any(|l| l.intensity > 0.0)
+    simulate(&alone, lib, &universe)
+        .iter()
+        .any(|l| l.intensity > 0.0)
 }
 
 /// Write one light's channels at this level.

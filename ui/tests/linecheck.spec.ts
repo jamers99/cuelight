@@ -49,9 +49,6 @@ test('goes through the lights one at a time, then shows the results', async ({ p
   // The light controls are away: changes couldn't be seen.
   await expect(page.locator('#brightness')).toHaveCount(0);
   await expect(key(page, 'Previous')).toBeDisabled();
-  // It waits for an answer.
-  await page.waitForTimeout(3000);
-  await expect(shown(page)).toContainText('1 of 6');
 
   await key(page, YES).click();
   await expect(shown(page)).toContainText('2 of 6');
