@@ -136,6 +136,11 @@ pub enum Command {
     RemoveLight {
         id: String,
     },
+    /// Set the order the DMX cable reaches the lights: every light's id once,
+    /// or none to go by address.
+    SetCableOrder {
+        lights: Vec<String>,
+    },
     Undo,
     Redo,
 }
@@ -164,6 +169,8 @@ pub struct State {
     pub can_redo: bool,
     /// What each light can do (color or not, how many channels), by id.
     pub info: std::collections::BTreeMap<String, LightInfo>,
+    /// Every light's id in cable order, whether it was set or goes by address.
+    pub cable_order: Vec<String>,
     /// Patch mistakes, like two lights sharing channels.
     pub patch_problems: Vec<String>,
 }
@@ -362,6 +369,12 @@ impl Session {
                 .lights
                 .iter()
                 .map(|l| (l.id.clone(), self.lib.info(&l.fixture)))
+                .collect(),
+            cable_order: self
+                .show
+                .cable_order()
+                .iter()
+                .map(|l| l.id.clone())
                 .collect(),
             patch_problems: patch::problems(&self.show, &self.lib),
         }
@@ -772,8 +785,14 @@ impl Session {
                     } else {
                         0.1 + 0.8 * k as f32 / (count - 1) as f32
                     };
+                    let id = format!("light-{number}");
+                    // New lights go on the end of the cable. Without an order
+                    // set they fall in by address.
+                    if !show.cable_order.is_empty() {
+                        show.cable_order.push(id.clone());
+                    }
                     show.lights.push(Light {
-                        id: format!("light-{number}"),
+                        id,
                         name,
                         fixture: fixture.clone(),
                         address: at,
@@ -866,10 +885,30 @@ impl Session {
                 };
                 self.checkpoint();
                 self.show.lights.remove(i);
+                self.show.cable_order.retain(|l| *l != id);
                 for scene in &mut self.show.scenes {
                     scene.levels.remove(&id);
                 }
                 self.live.remove(&id);
+                Ok(changed)
+            }
+            Command::SetCableOrder { lights } => {
+                if !lights.is_empty() {
+                    let mut given: Vec<&String> = lights.iter().collect();
+                    let mut have: Vec<&String> = self.show.lights.iter().map(|l| &l.id).collect();
+                    given.sort();
+                    have.sort();
+                    if given != have {
+                        return bad(
+                            "the cable order needs every light once; the lights may have just changed",
+                        );
+                    }
+                }
+                if lights == self.show.cable_order {
+                    return Ok(done);
+                }
+                self.checkpoint();
+                self.show.cable_order = lights;
                 Ok(changed)
             }
             Command::Undo => self.swap_history(true, now),
@@ -1907,6 +1946,73 @@ mod tests {
         );
         s.apply(Command::Undo, 0.0).unwrap();
         assert!(s.show.scenes[0].levels.contains_key("q12-ll"));
+    }
+
+    fn cable(s: &Session) -> String {
+        s.state().cable_order.join(" ")
+    }
+
+    fn set_cable(s: &mut Session, order: &str) -> Result<Outcome, String> {
+        let lights = order.split_whitespace().map(String::from).collect();
+        s.apply(Command::SetCableOrder { lights }, 0.0)
+    }
+
+    const BY_ADDRESS: &str = "fresnel-l q12-ll q12-lr q12-rl q12-rr fresnel-r";
+    const OTHER_WAY: &str = "fresnel-r q12-rr q12-rl q12-lr q12-ll fresnel-l";
+
+    #[test]
+    fn cable_order_is_a_show_edit_that_leaves_the_lights_alone() {
+        let mut s = session();
+        assert_eq!(cable(&s), BY_ADDRESS);
+        let lights = s.show.lights.clone();
+        assert!(set_cable(&mut s, OTHER_WAY).unwrap().show_changed);
+        assert_eq!(cable(&s), OTHER_WAY);
+        // Fader 1 is the first light in `lights`, so that order stays put.
+        assert_eq!(s.show.lights, lights);
+        assert!(!set_cable(&mut s, OTHER_WAY).unwrap().show_changed);
+
+        s.apply(Command::Undo, 0.0).unwrap();
+        assert_eq!(cable(&s), BY_ADDRESS);
+        s.apply(Command::Redo, 0.0).unwrap();
+        assert_eq!(cable(&s), OTHER_WAY);
+        // None goes back to following the addresses.
+        assert!(set_cable(&mut s, "").unwrap().show_changed);
+        assert_eq!(cable(&s), BY_ADDRESS);
+    }
+
+    #[test]
+    fn cable_order_needs_every_light_once() {
+        let mut s = session();
+        for bad in [
+            "fresnel-l",
+            "fresnel-l fresnel-l q12-lr q12-rl q12-rr fresnel-r",
+            "nope q12-ll q12-lr q12-rl q12-rr fresnel-r",
+        ] {
+            assert!(set_cable(&mut s, bad).is_err(), "{bad}");
+        }
+        assert!(!s.state().can_undo);
+    }
+
+    #[test]
+    fn cable_order_follows_added_and_removed_lights() {
+        let mut s = session();
+        set_cable(&mut s, OTHER_WAY).unwrap();
+        // It takes channel 4, but goes on the end of the cable.
+        s.apply(add("EVE F-50Z", "3 Channel"), 0.0).unwrap();
+        let new = s.show.lights.last().unwrap().id.clone();
+        assert_eq!(cable(&s), format!("{OTHER_WAY} {new}"));
+        let gone = Command::RemoveLight {
+            id: "q12-rl".into(),
+        };
+        s.apply(gone, 0.0).unwrap();
+        assert_eq!(
+            cable(&s),
+            format!("fresnel-r q12-rr q12-lr q12-ll fresnel-l {new}")
+        );
+        assert_eq!(s.show.cable_order.len(), s.show.lights.len());
+        s.apply(Command::Undo, 0.0).unwrap();
+        s.apply(Command::Undo, 0.0).unwrap();
+        assert_eq!(cable(&s), OTHER_WAY);
     }
 
     #[test]

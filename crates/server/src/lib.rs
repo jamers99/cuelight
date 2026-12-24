@@ -368,6 +368,7 @@ impl App {
                 let name = path.file_stem().unwrap().to_string_lossy().into_owned();
                 let mut show = Show::empty(&name);
                 show.lights = inner.session.show.lights.clone();
+                show.cable_order = inner.session.show.cable_order.clone();
                 inner.session.replace_show(show);
                 inner.show_path = path;
                 // Unsaved until it is, so autosave tries again if this fails.

@@ -149,6 +149,11 @@ pub struct Show {
     pub version: u32,
     pub name: String,
     pub lights: Vec<Light>,
+    /// The lights' ids in the order the DMX cable reaches them, from the
+    /// ENTTEC box. Empty (as in older files) means by address. Read it with
+    /// [`Show::cable_order`], which copes with ids that are missing or gone.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub cable_order: Vec<String>,
     pub scenes: Vec<Scene>,
     pub cues: Vec<Cue>,
     #[serde(default)]
@@ -162,6 +167,7 @@ impl Show {
             version: SHOW_FILE_VERSION,
             name: name.to_string(),
             lights: Vec::new(),
+            cable_order: Vec::new(),
             scenes: Vec::new(),
             cues: Vec::new(),
             settings: Settings::default(),
@@ -222,6 +228,25 @@ impl Show {
 
     pub fn light(&self, id: &str) -> Option<&Light> {
         self.lights.iter().find(|l| l.id == id)
+    }
+
+    /// Every light once, in the order the DMX cable reaches them: the saved
+    /// order, then any light it leaves out, by address.
+    pub fn cable_order(&self) -> Vec<&Light> {
+        let mut order: Vec<&Light> = Vec::with_capacity(self.lights.len());
+        for light in self.cable_order.iter().filter_map(|id| self.light(id)) {
+            if !order.iter().any(|l| l.id == light.id) {
+                order.push(light);
+            }
+        }
+        let mut rest: Vec<&Light> = self
+            .lights
+            .iter()
+            .filter(|l| !order.iter().any(|o| o.id == l.id))
+            .collect();
+        rest.sort_by_key(|l| l.address);
+        order.extend(rest);
+        order
     }
 
     /// Drop scenes no cue uses.
@@ -288,6 +313,66 @@ mod tests {
             levels: [("fresnel-l".to_string(), LightLevel::new(0.5, Rgb::WHITE))].into(),
         });
         let json = serde_json::to_string_pretty(&show).unwrap();
+        let back: Show = serde_json::from_str(&json).unwrap();
+        assert_eq!(back, show);
+    }
+
+    fn cable_ids(show: &Show) -> Vec<&str> {
+        show.cable_order().iter().map(|l| l.id.as_str()).collect()
+    }
+
+    #[test]
+    fn cable_order_defaults_to_the_addresses() {
+        // A show file from before there was a cable order.
+        let old = include_str!("../../../ui/tests/church-rig.json");
+        assert!(!old.contains("cable_order"));
+        let mut show: Show = serde_json::from_str(old).unwrap();
+        assert!(show.validate().is_ok());
+        show.lights.reverse();
+        assert_eq!(
+            cable_ids(&show),
+            [
+                "fresnel-l",
+                "q12-ll",
+                "q12-lr",
+                "q12-rl",
+                "q12-rr",
+                "fresnel-r"
+            ]
+        );
+        // It follows the addresses until someone sets an order, and an unset
+        // order isn't written.
+        show.lights
+            .iter_mut()
+            .find(|l| l.id == "q12-ll")
+            .unwrap()
+            .address = 100;
+        assert_eq!(cable_ids(&show).last(), Some(&"q12-ll"));
+        assert!(
+            !serde_json::to_string(&show)
+                .unwrap()
+                .contains("cable_order")
+        );
+    }
+
+    #[test]
+    fn cable_order_copes_with_missing_and_extra_ids() {
+        let mut show = Show::church_rig("x");
+        show.cable_order = ["fresnel-r", "gone", "q12-rl", "fresnel-r"]
+            .map(String::from)
+            .to_vec();
+        assert_eq!(
+            cable_ids(&show),
+            [
+                "fresnel-r",
+                "q12-rl",
+                "fresnel-l",
+                "q12-ll",
+                "q12-lr",
+                "q12-rr"
+            ]
+        );
+        let json = serde_json::to_string(&show).unwrap();
         let back: Show = serde_json::from_str(&json).unwrap();
         assert_eq!(back, show);
     }

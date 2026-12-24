@@ -354,6 +354,7 @@ fn server_command(app: &Arc<App>, cmd: ServerCommand) -> Result<(), String> {
             let mut show = Show::empty(name.trim());
             if keep_lights {
                 show.lights = inner.session.show.lights.clone();
+                show.cable_order = inner.session.show.cable_order.clone();
             }
             inner.session.replace_show(show);
             inner.show_path = path;
