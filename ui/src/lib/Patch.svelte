@@ -5,6 +5,7 @@
   import { dialogs } from './dialogs.svelte';
   import { selection } from './selection.svelte';
   import { channelRange, groupNames } from './lights';
+  import { pad } from './format';
   import { findFixture, modeLabel, searchFixtures } from './fixtures';
   import Icon from './Icon.svelte';
   import Stage from './Stage.svelte';
@@ -14,6 +15,10 @@
   const info = $derived(conn.state?.info ?? {});
   const problems = $derived(conn.state?.patch_problems ?? []);
   const groups = $derived(groupNames(lights));
+  const cable = $derived(
+    (conn.state?.cable_order ?? []).flatMap((id) => lights.find((l) => l.id === id) ?? []),
+  );
+  const ownOrder = $derived(!!conn.state?.show.cable_order?.length);
   const editing = $derived(selection.ids.length === 1 ? lights.find((l) => l.id === selection.ids[0]) : undefined);
 
   // Library search
@@ -100,6 +105,12 @@
     }, 700);
   }
 
+  function moveOnCable(from: number, to: number) {
+    const order = cable.map((l) => l.id);
+    order.splice(to, 0, ...order.splice(from, 1));
+    conn.send({ type: 'set_cable_order', lights: order });
+  }
+
   async function remove() {
     const l = editing;
     if (!l) return;
@@ -154,6 +165,32 @@
         </table>
       {/if}
     </section>
+
+    {#if lights.length > 1}
+      <section class="panel list" aria-label="Cable order">
+        <div class="cable-head">
+          <h2>Cable order</h2>
+          {#if ownOrder}
+            <button class="quiet small-btn" onclick={() => conn.send({ type: 'set_cable_order', lights: [] })}>Go by address</button>
+          {/if}
+        </div>
+        <p class="muted small">
+          The order the DMX cable reaches the lights, starting at the ENTTEC box. A line check follows it.
+          {#if !ownOrder}It goes by address until you change it.{/if}
+        </p>
+        <ol class="lcd cable">
+          {#each cable as l, i (l.id)}
+            <li data-cable={l.id}>
+              <span class="n">{pad(i + 1)}</span>
+              <span class="cable-name">{l.name}</span>
+              <span class="ch">ch {l.address}</span>
+              <button class="icon" onclick={() => moveOnCable(i, i - 1)} disabled={i === 0} title="Move up" aria-label="Move {l.name} up" tabindex="-1"><Icon name="up" size={14} /></button>
+              <button class="icon" onclick={() => moveOnCable(i, i + 1)} disabled={i === cable.length - 1} title="Move down" aria-label="Move {l.name} down" tabindex="-1"><Icon name="down" size={14} /></button>
+            </li>
+          {/each}
+        </ol>
+      </section>
+    {/if}
   </div>
 
   <div class="side">
@@ -374,6 +411,40 @@
     color: var(--danger);
     font-size: var(--fs-sm);
     margin-left: 6px;
+  }
+  .cable-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+  }
+  .cable {
+    list-style: none;
+    margin: 10px 0 0;
+    padding: 6px;
+    font-family: var(--font-mono);
+    font-size: var(--fs-sm);
+  }
+  .cable li {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 32px;
+    padding: 0 6px;
+  }
+  .cable .n,
+  .cable .ch {
+    color: var(--lcd-dim);
+  }
+  .cable-name {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .cable button {
+    min-height: 24px;
+    color: var(--text);
   }
   .form {
     padding: 16px;

@@ -8,9 +8,12 @@
   import Programmer from './Programmer.svelte';
   import CueList from './CueList.svelte';
   import EmptyStage from './EmptyStage.svelte';
+  import LineCheck from './LineCheck.svelte';
   import ModeSwitch from './ModeSwitch.svelte';
+  import { startLineCheck } from './linecheck';
 
   const showMode = $derived(conn.meta?.show_mode ?? false);
+  const check = $derived(conn.state?.line_check ?? null);
   let tab = $state<'run' | 'stage'>('run');
 </script>
 
@@ -24,7 +27,10 @@
   </header>
 
   <div class="body">
-    {#if tab === 'run'}
+    {#if check}<LineCheck compact />{/if}
+    {#if check && check.ended === null}
+      <!-- Just the check while it runs: a stray tap on GO would end it. -->
+    {:else if tab === 'run'}
       <section class="panel run" aria-label="Playback">
         <Playback compact />
         <LivePanel />
@@ -35,7 +41,14 @@
         <Stage mode={showMode ? 'view' : 'pick'} />
         {#if conn.state?.show.lights.length === 0 && !showMode}<EmptyStage />{/if}
       </section>
-      {#if !showMode}<Programmer />{/if}
+      {#if !showMode}
+        <button
+          class="led check"
+          onclick={startLineCheck}
+          disabled={!conn.state?.show.lights.length}>Line check</button
+        >
+        <Programmer />
+      {/if}
     {/if}
   </div>
 
@@ -95,6 +108,10 @@
   .stage {
     position: relative;
     padding: 10px;
+  }
+  .check {
+    flex: none;
+    min-height: 44px;
   }
   /* The cue list fills what's left and scrolls on its own. */
   .body > :global(.cues) {

@@ -75,6 +75,8 @@ export interface Show {
   version: number;
   name: string;
   lights: Light[];
+  /** As saved; missing goes by address. `State.cable_order` is always whole. */
+  cable_order?: string[];
   scenes: Scene[];
   cues: Cue[];
   settings: { back_fade: number; default_fade: number };
@@ -93,8 +95,34 @@ export interface State {
   can_undo: boolean;
   can_redo: boolean;
   info: Record<string, LightInfo>;
+  /** Every light's id in the order the DMX cable reaches them. */
+  cable_order: string[];
   patch_problems: string[];
+  /** The line check that's running, or its results until they're closed. */
+  line_check: LineCheckState | null;
 }
+
+export interface LineCheckState {
+  /** The light that's up, or was last. */
+  light: string;
+  /** Which one it is, from 1. */
+  position: number;
+  count: number;
+  held: boolean;
+  /** Set once it's over and only the results are left to read. */
+  ended: 'finished' | 'stopped' | 'timed_out' | null;
+  /** Lights the person marked, in cable order. */
+  dark: DarkLight[];
+  /** Lights the app can't bring up. */
+  skipped: string[];
+}
+
+/** A light marked as not coming on, and where to look. */
+export type DarkLight = { light: string } & (
+  | { look_at: 'cable'; before: string | null }
+  | { look_at: 'light' }
+  | { look_at: 'after'; first: string }
+);
 
 export interface OutputStatus {
   ok: boolean;
@@ -258,6 +286,13 @@ export type Command =
       reset_beam?: boolean;
     }
   | { type: 'remove_light'; id: string }
+  | { type: 'set_cable_order'; lights: string[] }
+  | { type: 'start_line_check' }
+  | { type: 'hold_line_check'; on: boolean }
+  | { type: 'step_line_check'; from: string; back?: boolean }
+  | { type: 'mark_line_check'; light: string; dark: boolean }
+  | { type: 'stop_line_check' }
+  | { type: 'close_line_check' }
   | { type: 'set_agents'; on: boolean }
   | { type: 'new_agent_token' }
   | { type: 'set_remote'; on: boolean }
