@@ -175,7 +175,7 @@
           {/if}
         </div>
         <p class="muted small">
-          The order the DMX cable reaches the lights, starting at the ENTTEC box. A line check follows it.
+          The order the DMX cable reaches the lights, starting at the ENTTEC box. The preshow check follows it.
           {#if !ownOrder}It goes by address until you change it.{/if}
         </p>
         <ol class="lcd cable">

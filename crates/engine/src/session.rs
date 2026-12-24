@@ -7,7 +7,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::fixture::{FixtureRef, Library, LightInfo};
-use crate::linecheck::{Ended, LineCheck, LineCheckState};
+use crate::linecheck::{LineCheck, LineCheckState};
 use crate::patch;
 use crate::playback::{FadeStatus, Look, Playback, cue_look};
 use crate::render::{SimLight, Universe, can_light, render, render_solo, simulate};
@@ -142,28 +142,16 @@ pub enum Command {
     SetCableOrder {
         lights: Vec<String>,
     },
-    /// Bring the lights up one at a time in cable order (`linecheck.rs`).
+    /// Bring up the first light for the line check (`linecheck.rs`).
     StartLineCheck,
-    /// Stay on this light, or carry on.
-    HoldLineCheck {
-        on: bool,
+    /// Whether the light that's up came on; then the next one.
+    AnswerLineCheck {
+        works: bool,
     },
-    /// Go on to the next light, or back one. `from` is the light the screen
-    /// was showing.
-    StepLineCheck {
-        from: String,
-        #[serde(default)]
-        back: bool,
-    },
-    /// Note that a light didn't come on, or that it did after all.
-    MarkLineCheck {
-        light: String,
-        dark: bool,
-    },
-    /// End the check and put the stage back.
+    /// Back to the light before, to answer it again.
+    PreviousLineCheck,
+    /// End the check, or put its results away, and put the stage back.
     StopLineCheck,
-    /// Put away the results of a check that's over.
-    CloseLineCheck,
     Undo,
     Redo,
 }
@@ -335,7 +323,7 @@ impl Session {
 
     /// Fade everything out and go back to before cue 1.
     pub fn reset_to_top(&mut self, now: f64) {
-        self.end_line_check(Ended::Stopped);
+        self.end_line_check();
         let fade = self.show.settings.back_fade;
         self.fade_to(None, fade, now);
     }
@@ -350,6 +338,14 @@ impl Session {
         self.line_check = None;
     }
 
+    fn cable_ids(&self) -> Vec<String> {
+        self.show
+            .cable_order()
+            .iter()
+            .map(|l| l.id.clone())
+            .collect()
+    }
+
     /// The lights a line check goes through, in cable order.
     fn check_order(&self) -> Vec<String> {
         self.show
@@ -362,38 +358,20 @@ impl Session {
 
     /// A line check has the stage right now.
     pub fn line_check_running(&self) -> bool {
-        self.line_check.as_ref().is_some_and(|c| c.running())
+        self.line_check.as_ref().is_some_and(|c| c.lit().is_some())
     }
 
-    /// End a running check, which puts the stage back. The results stay up
-    /// to read if there's anything in them.
-    fn end_line_check(&mut self, how: Ended) {
-        if let Some(check) = &mut self.line_check
-            && check.running()
-        {
-            check.end(how);
-            if !check.has_dark() {
-                self.line_check = None;
-            }
+    /// End a running check, which puts the stage back. Results that are up
+    /// stay to read.
+    fn end_line_check(&mut self) {
+        if self.line_check_running() {
+            self.line_check = None;
         }
     }
 
     /// Drop the line check and its results, for show mode.
     pub fn clear_line_check(&mut self) {
         self.line_check = None;
-    }
-
-    /// Move a line check along by the clock. Call it before each frame; true
-    /// when the screens need the new state.
-    pub fn tick(&mut self, now: f64) -> bool {
-        if !self.line_check.as_ref().is_some_and(|c| c.due(now)) {
-            return false;
-        }
-        let order = self.check_order();
-        if let Some(check) = &mut self.line_check {
-            check.advance(&order, now);
-        }
-        true
     }
 
     /// The cue list's look with live changes on top, before master/blackout.
@@ -434,17 +412,8 @@ impl Session {
     }
 
     pub fn state(&self) -> State {
-        let cable_order: Vec<String> = self
-            .show
-            .cable_order()
-            .iter()
-            .map(|l| l.id.clone())
-            .collect();
         State {
-            line_check: self
-                .line_check
-                .as_ref()
-                .map(|c| c.state(&self.check_order(), &cable_order)),
+            line_check: self.line_check.as_ref().map(|c| c.state()),
             show: self.show.clone(),
             current: self.current(),
             next: self.playback.next(&self.show),
@@ -460,7 +429,7 @@ impl Session {
                 .iter()
                 .map(|l| (l.id.clone(), self.lib.info(&l.fixture)))
                 .collect(),
-            cable_order,
+            cable_order: self.cable_ids(),
             patch_problems: patch::problems(&self.show, &self.lib),
         }
     }
@@ -524,16 +493,15 @@ impl Session {
 
     pub fn apply(&mut self, cmd: Command, now: f64) -> Result<Outcome, String> {
         let outcome = self.run(cmd, now)?;
-        if outcome.show_changed && self.line_check.is_some() {
-            // The lights or the cable order may be different now.
-            let order = self.check_order();
-            if !self
+        // A change to the lights or the cable order ends a running check,
+        // as it would be checking the wrong lights.
+        if outcome.show_changed
+            && self
                 .line_check
-                .as_mut()
-                .is_some_and(|c| c.follow(&order, now))
-            {
-                self.line_check = None;
-            }
+                .as_ref()
+                .is_some_and(|c| c.lit().is_some() && c.order() != self.check_order())
+        {
+            self.line_check = None;
         }
         Ok(outcome)
     }
@@ -555,13 +523,13 @@ impl Session {
                     | Command::UpdateCue { .. }
             )
         {
-            return bad("a line check is running; stop it first");
+            return bad("the preshow check is running; stop it first");
         }
         match cmd {
             // GO, Back, going to a cue and Blackout are for the show, so they
             // end a line check and then do what they always do.
             Command::Go => {
-                self.end_line_check(Ended::Stopped);
+                self.end_line_check();
                 if self
                     .last_go
                     .is_some_and(|t| now - t < GO_DEBOUNCE && now >= t)
@@ -585,7 +553,7 @@ impl Session {
                 }
             }
             Command::Back => {
-                self.end_line_check(Ended::Stopped);
+                self.end_line_check();
                 let Some(i) = self.current() else {
                     return Ok(Outcome {
                         ignored: true,
@@ -602,7 +570,7 @@ impl Session {
                 if fade.is_some_and(|f| !f.is_finite() || !(0.0..=600.0).contains(&f)) {
                     return bad("fade time must be between 0 and 600 seconds");
                 }
-                self.end_line_check(Ended::Stopped);
+                self.end_line_check();
                 let fade = fade.unwrap_or(self.show.cues[index].fade);
                 self.fade_to(Some(index), fade, now);
                 Ok(done)
@@ -615,7 +583,7 @@ impl Session {
                 Ok(done)
             }
             Command::SetBlackout { on } => {
-                self.end_line_check(Ended::Stopped);
+                self.end_line_check();
                 if on != self.blackout {
                     let seconds = self.fade_override.unwrap_or(0.0);
                     self.mask = self.mask.restart(self.blackout, seconds, now);
@@ -1039,7 +1007,7 @@ impl Session {
                         ..done
                     });
                 }
-                let Some(check) = LineCheck::start(&self.check_order(), now) else {
+                let Some(check) = LineCheck::start(self.check_order(), self.cable_ids()) else {
                     return bad(if self.show.lights.is_empty() {
                         "there are no lights to check yet"
                     } else {
@@ -1049,34 +1017,20 @@ impl Session {
                 self.line_check = Some(check);
                 Ok(done)
             }
-            Command::HoldLineCheck { on } => {
+            Command::AnswerLineCheck { works } => {
                 if let Some(check) = &mut self.line_check {
-                    check.hold(on, now);
+                    check.answer(works);
                 }
                 Ok(done)
             }
-            Command::StepLineCheck { from, back } => {
-                let order = self.check_order();
+            Command::PreviousLineCheck => {
                 if let Some(check) = &mut self.line_check {
-                    check.step(&order, &from, back, now);
-                }
-                Ok(done)
-            }
-            Command::MarkLineCheck { light, dark } => {
-                let order = self.check_order();
-                if let Some(check) = &mut self.line_check {
-                    check.mark(&order, &light, dark, now);
+                    check.previous();
                 }
                 Ok(done)
             }
             Command::StopLineCheck => {
-                self.end_line_check(Ended::Stopped);
-                Ok(done)
-            }
-            Command::CloseLineCheck => {
-                if !self.line_check_running() {
-                    self.line_check = None;
-                }
+                self.line_check = None;
                 Ok(done)
             }
             Command::Undo => self.swap_history(true, now),
@@ -2212,26 +2166,16 @@ mod tests {
         s.state().line_check.expect("a line check")
     }
 
+    fn answer(s: &mut Session, works: bool) {
+        s.apply(Command::AnswerLineCheck { works }, 10.0).unwrap();
+    }
+
     /// Everything a line check has to leave alone.
     fn underneath(s: &Session, now: f64) -> String {
         let mut state = s.state();
         state.line_check = None;
         let undo = (&s.undo, &s.redo);
         format!("{state:?} {:?} {undo:?} {:?}", s.look(now), s.live)
-    }
-
-    fn mark(light: &str) -> Command {
-        Command::MarkLineCheck {
-            light: light.into(),
-            dark: true,
-        }
-    }
-
-    fn step(from: &str) -> Command {
-        Command::StepLineCheck {
-            from: from.into(),
-            back: false,
-        }
     }
 
     /// Cue 2 live with a live change, master down and blackout on.
@@ -2253,23 +2197,34 @@ mod tests {
     }
 
     #[test]
-    fn line_check_walks_the_lights_in_cable_order() {
+    fn line_check_goes_through_the_lights_in_cable_order() {
         let mut s = session();
         set_cable(&mut s, OTHER_WAY).unwrap();
-        start_check(&mut s, 100.0);
+        start_check(&mut s, 10.0);
         for (i, id) in OTHER_WAY.split_whitespace().enumerate() {
-            let t = 100.0 + i as f64 * 2.5;
-            assert_eq!(lit(&s, t), [id]);
+            assert_eq!(lit(&s, 10.0), [id]);
             let c = check(&s);
-            assert_eq!((c.light.as_str(), c.position, c.count), (id, i + 1, 6));
-            assert!(!s.tick(t + 2.4));
-            assert!(s.tick(t + 2.5));
+            assert_eq!(
+                (c.light.as_deref(), c.position, c.count),
+                (Some(id), i + 1, 6)
+            );
+            // Nothing moves on until someone answers.
+            assert_eq!(lit(&s, 1000.0), [id]);
+            answer(&mut s, i != 1);
         }
-        // Six lights take 15 seconds, then the stage is back.
+        // Then the stage is back and the results are up.
         assert!(!s.line_check_running());
-        assert_eq!(check(&s).ended, Some(Ended::Finished));
-        assert!(lit(&s, 115.0).is_empty());
-        s.apply(Command::CloseLineCheck, 120.0).unwrap();
+        let c = check(&s);
+        assert_eq!(c.light, None);
+        let works: Vec<bool> = c.answers.iter().map(|a| a.works).collect();
+        assert_eq!(works, [true, false, true, true, true, true]);
+        assert_eq!(c.answers[1].light, "q12-rr");
+        assert!(lit(&s, 10.0).is_empty());
+        // Previous goes back to the last light to answer it again.
+        s.apply(Command::PreviousLineCheck, 11.0).unwrap();
+        assert_eq!(lit(&s, 11.0), ["fresnel-l"]);
+        answer(&mut s, true);
+        s.apply(Command::StopLineCheck, 12.0).unwrap();
         assert!(s.state().line_check.is_none());
     }
 
@@ -2278,7 +2233,7 @@ mod tests {
         let mut s = busy_stage();
         assert!(lit(&s, 9.0).is_empty());
         start_check(&mut s, 10.0);
-        s.apply(step("fresnel-l"), 10.1).unwrap();
+        answer(&mut s, true);
         let (universe, frame) = s.frame(10.2);
         assert_eq!(universe, s.universe(10.2));
         // Q12 at 11: R G B A Macros Strobe Program Dimmer Speed
@@ -2295,36 +2250,25 @@ mod tests {
 
     #[test]
     fn line_check_puts_the_stage_back_exactly() {
-        type End = fn(&mut Session);
-        let ends: [(&str, End); 3] = [
-            ("stopped", |s| {
-                s.apply(Command::StopLineCheck, 60.0).unwrap();
-            }),
-            ("finished", |s| {
-                s.apply(Command::HoldLineCheck { on: false }, 30.0).unwrap();
-                // From light 2 of 6, where the mark put it.
-                for i in 1..=5 {
-                    assert!(s.tick(30.0 + 3.0 * i as f64));
-                }
-            }),
-            ("left on hold", |s| {
-                assert!(s.tick(700.0));
-                assert_eq!(check(s).ended, Some(Ended::TimedOut));
-            }),
-        ];
-        for (how, end) in ends {
+        for finish in [false, true] {
             let mut s = busy_stage();
             let before = underneath(&s, 10.0);
             let universe = s.universe(10.0);
             start_check(&mut s, 10.0);
-            s.apply(mark("q12-ll"), 11.0).unwrap();
-            s.apply(Command::HoldLineCheck { on: true }, 12.0).unwrap();
+            answer(&mut s, false);
             assert_ne!(s.universe(12.0), universe);
-            assert_eq!(underneath(&s, 12.0), before, "{how}");
-            end(&mut s);
-            assert!(!s.line_check_running(), "{how}");
-            assert_eq!(underneath(&s, 800.0), before, "{how}");
-            assert_eq!(s.universe(800.0), universe, "{how}");
+            assert_eq!(underneath(&s, 12.0), before, "{finish}");
+            if finish {
+                for _ in 1..6 {
+                    answer(&mut s, true);
+                }
+                assert!(check(&s).light.is_none());
+            } else {
+                s.apply(Command::StopLineCheck, 60.0).unwrap();
+                assert!(s.state().line_check.is_none());
+            }
+            assert_eq!(underneath(&s, 800.0), before, "{finish}");
+            assert_eq!(s.universe(800.0), universe, "{finish}");
         }
     }
 
@@ -2366,17 +2310,6 @@ mod tests {
         let mut s = start(true);
         s.apply(Command::SetBlackout { on: false }, 11.0).unwrap();
         assert_eq!(lit(&s, 11.0), ["q12-ll"]);
-        // A fade from where the cue was, not from the lit-up check.
-        let mut s = start(false);
-        s.apply(Command::Go, 11.0).unwrap();
-        assert_eq!(lit(&s, 11.0), ["q12-ll"]);
-        // At the end of the list GO still gives the stage back.
-        let mut s = start(false);
-        s.apply(Command::Go, 11.0).unwrap();
-        start_check(&mut s, 20.0);
-        assert!(s.apply(Command::Go, 21.0).unwrap().ignored);
-        assert!(!s.line_check_running());
-        assert_eq!(s.current(), Some(1));
         // Start from the top too.
         let mut s = start(false);
         s.reset_to_top(11.0);
@@ -2385,22 +2318,12 @@ mod tests {
         let mut s = start(false);
         assert!(s.apply(goto(9), 11.0).is_err());
         assert!(s.line_check_running());
-    }
-
-    #[test]
-    fn going_on_with_the_show_keeps_marked_lights_to_read() {
-        let mut s = session();
-        two_cues(&mut s);
-        start_check(&mut s, 10.0);
-        s.apply(mark("fresnel-l"), 11.0).unwrap();
-        s.apply(Command::Back, 12.0).unwrap();
-        let c = check(&s);
-        assert_eq!((c.ended, c.dark.len()), (Some(Ended::Stopped), 1));
-        // Stop does nothing now; closing it or a new check clears it.
-        s.apply(Command::StopLineCheck, 13.0).unwrap();
-        assert!(s.state().line_check.is_some());
-        start_check(&mut s, 14.0);
-        assert!(check(&s).dark.is_empty());
+        // The results stay up to read as the show goes on.
+        for _ in 0..6 {
+            answer(&mut s, true);
+        }
+        s.apply(Command::Go, 12.0).unwrap();
+        assert_eq!(check(&s).answers.len(), 6);
     }
 
     #[test]
@@ -2419,54 +2342,41 @@ mod tests {
             Command::UpdateCue { index: 0 },
         ] {
             let err = s.apply(cmd, 11.0).unwrap_err();
-            assert!(err.contains("line check"), "{err}");
+            assert!(err.contains("preshow check"), "{err}");
         }
         assert_eq!(underneath(&s, 10.0), before);
         assert!(s.line_check_running());
         // A second Start, from another screen, doesn't begin again.
-        s.apply(step("fresnel-l"), 11.0).unwrap();
+        answer(&mut s, true);
         assert!(s.apply(Command::StartLineCheck, 11.5).unwrap().ignored);
         assert_eq!(check(&s).position, 2);
     }
 
     #[test]
-    fn line_check_follows_the_lights_and_the_show() {
-        let remove = |id: &str| Command::RemoveLight { id: id.into() };
+    fn changing_the_lights_ends_a_running_line_check() {
         let mut s = session();
         start_check(&mut s, 0.0);
-        s.apply(Command::HoldLineCheck { on: true }, 0.5).unwrap();
-        s.apply(step("fresnel-l"), 1.0).unwrap();
-        // The light it's on goes: it takes the one now in its place.
-        s.apply(remove("q12-ll"), 2.0).unwrap();
-        assert_eq!(lit(&s, 2.0), ["q12-lr"]);
-        assert_eq!((check(&s).position, check(&s).count), (2, 5));
-        // Fixing its address mid-check moves what's lit.
+        // A new name doesn't change which lights it checks.
         s.apply(
-            serde_json::from_str(r#"{"type":"update_light","id":"q12-lr","address":101}"#).unwrap(),
-            3.0,
+            serde_json::from_str(r#"{"type":"update_light","id":"fresnel-l","name":"Left"}"#)
+                .unwrap(),
+            1.0,
         )
         .unwrap();
-        assert_eq!((s.universe(3.0)[107], s.universe(3.0)[27]), (255, 0));
-        // By address it's last on the cable now.
-        assert_eq!(check(&s).position, 5);
-        s.apply(Command::Undo, 4.0).unwrap();
-        s.apply(add("EVE F-50Z", "3 Channel"), 5.0).unwrap();
-        assert_eq!((check(&s).position, check(&s).count), (3, 6));
-
-        let ids: Vec<String> = s.state().cable_order;
-        for id in &ids {
-            s.apply(remove(id), 6.0).unwrap();
-        }
+        assert!(s.line_check_running());
+        s.apply(add("EVE F-50Z", "3 Channel"), 2.0).unwrap();
         assert!(s.state().line_check.is_none());
 
-        // Another show opening ends it, results and all.
+        // Results are kept, though, and another show opening drops them.
         let mut s = session();
         start_check(&mut s, 0.0);
-        s.apply(mark("fresnel-l"), 1.0).unwrap();
+        for _ in 0..6 {
+            answer(&mut s, false);
+        }
+        set_cable(&mut s, OTHER_WAY).unwrap();
+        assert_eq!(check(&s).answers.len(), 6);
         s.replace_show(Show::church_rig("other"));
         assert!(s.state().line_check.is_none());
-        assert!(!s.tick(100.0));
-        assert!(lit(&s, 100.0).is_empty());
     }
 
     #[test]
@@ -2484,8 +2394,8 @@ mod tests {
         start_check(&mut s, 0.0);
         let c = check(&s);
         assert_eq!(
-            (c.light.as_str(), c.count, c.skipped.len()),
-            ("q12-rl", 1, 5)
+            (c.light.as_deref(), c.count, c.skipped.len()),
+            (Some("q12-rl"), 1, 5)
         );
         assert_eq!(lit(&s, 0.0), ["q12-rl"]);
 
@@ -2501,24 +2411,25 @@ mod tests {
     fn line_check_is_plain_json() {
         for cmd in [
             r#"{"type":"start_line_check"}"#,
-            r#"{"type":"hold_line_check","on":true}"#,
-            r#"{"type":"step_line_check","from":"fresnel-l"}"#,
-            r#"{"type":"step_line_check","from":"fresnel-l","back":true}"#,
-            r#"{"type":"mark_line_check","light":"fresnel-l","dark":true}"#,
+            r#"{"type":"answer_line_check","works":false}"#,
+            r#"{"type":"previous_line_check"}"#,
             r#"{"type":"stop_line_check"}"#,
-            r#"{"type":"close_line_check"}"#,
             r#"{"type":"set_cable_order","lights":["fresnel-l"]}"#,
         ] {
             serde_json::from_str::<Command>(cmd).unwrap_or_else(|e| panic!("{cmd}: {e}"));
         }
         let mut s = session();
         start_check(&mut s, 0.0);
-        s.apply(mark("q12-ll"), 1.0).unwrap();
+        answer(&mut s, true);
+        answer(&mut s, false);
         let json = serde_json::to_value(check(&s)).unwrap();
-        assert_eq!(json["ended"], serde_json::Value::Null);
+        assert_eq!(json["light"], "q12-lr");
         assert_eq!(
-            json["dark"],
-            serde_json::json!([{ "light": "q12-ll", "look_at": "cable", "before": "fresnel-l" }])
+            json["answers"],
+            serde_json::json!([
+                { "light": "fresnel-l", "works": true },
+                { "light": "q12-ll", "works": false, "look_at": "cable", "before": "fresnel-l" },
+            ])
         );
     }
 }

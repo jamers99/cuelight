@@ -1,33 +1,14 @@
-//! The line check: brings up one light at a time in cable order, so someone
-//! watching can spot a DMX cable that isn't plugged in. DMX only goes one
-//! way, so the app can't tell whether a light came on; the person marks the
-//! ones that didn't.
+//! The line check, a preshow checklist: one light at a time in cable order,
+//! and the person says whether it came on. DMX only goes one way, so the app
+//! can't tell for itself. Each No points at the cable or the light to look at.
 //!
 //! It only covers the output while it runs. The cue, live changes, master and
 //! blackout carry on underneath and are what's left when it ends. It's never
-//! saved. Like the fades, it's given the time and never reads a clock.
+//! saved.
 
-use std::collections::BTreeSet;
+use std::collections::BTreeMap;
 
 use serde::Serialize;
-
-/// How long each light stays up before the next one.
-pub const SECONDS_PER_LIGHT: f64 = 2.5;
-/// A check left on hold this long, with nobody touching it, ends by itself.
-/// Long enough to go up a ladder and reseat a cable.
-pub const HOLD_LIMIT: f64 = 600.0;
-
-/// How a check came to an end.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Ended {
-    /// It got to the last light.
-    Finished,
-    /// Someone stopped it, or went on with the show.
-    Stopped,
-    /// It was left on hold too long.
-    TimedOut,
-}
 
 /// What to look at for a light that didn't come on.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -44,219 +25,128 @@ pub enum Hint {
     After { first: String },
 }
 
-/// A light the person said didn't come on.
+/// The person's answer for one light.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct DarkLight {
+pub struct Answer {
     pub light: String,
+    pub works: bool,
+    /// Where to look, for a light that didn't come on.
     #[serde(flatten)]
-    pub hint: Hint,
+    pub hint: Option<Hint>,
 }
 
 /// What the screens show.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct LineCheckState {
-    /// The light that's up, or was last.
-    pub light: String,
+    /// The light that's up, or `None` once every light has an answer and only
+    /// the results are left to read.
+    pub light: Option<String>,
     /// Which one it is, from 1.
     pub position: usize,
     pub count: usize,
-    pub held: bool,
-    /// Set once it's over and only the results are left to read.
-    pub ended: Option<Ended>,
-    /// The lights marked as not coming on, in cable order.
-    pub dark: Vec<DarkLight>,
+    /// The answers so far, in cable order.
+    pub answers: Vec<Answer>,
     /// Lights left out because the app can't bring them up, like one whose
     /// fixture isn't in the library.
     pub skipped: Vec<String>,
 }
 
-/// A check that's running, or the results of the last one.
-///
-/// `order` in these methods is the lights to check, by id, in cable order. It
-/// comes in fresh each time, as the lights can change during a check.
+/// A check that's running, or the results of one that's done.
 #[derive(Debug, Clone)]
 pub struct LineCheck {
-    light: String,
+    /// The lights to check, by id, in cable order.
+    order: Vec<String>,
+    /// Every light in cable order, including those that can't be checked:
+    /// they still pass the signal on.
+    cable: Vec<String>,
+    /// Where it's up to in `order`; its length once it's done.
     index: usize,
-    /// When this light came up, or someone last touched the check.
-    since: f64,
-    held: bool,
-    ended: Option<Ended>,
-    /// Lights that had their turn.
-    passed: BTreeSet<String>,
-    dark: BTreeSet<String>,
+    works: BTreeMap<String, bool>,
 }
 
 impl LineCheck {
     /// `None` when there's nothing to check.
-    pub fn start(order: &[String], now: f64) -> Option<LineCheck> {
-        Some(LineCheck {
-            light: order.first()?.clone(),
+    pub fn start(order: Vec<String>, cable: Vec<String>) -> Option<LineCheck> {
+        (!order.is_empty()).then_some(LineCheck {
+            order,
+            cable,
             index: 0,
-            since: now,
-            held: false,
-            ended: None,
-            passed: BTreeSet::new(),
-            dark: BTreeSet::new(),
+            works: BTreeMap::new(),
         })
     }
 
-    pub fn running(&self) -> bool {
-        self.ended.is_none()
+    pub fn order(&self) -> &[String] {
+        &self.order
     }
 
     /// The light to bring up, while it's running.
     pub fn lit(&self) -> Option<&str> {
-        self.running().then_some(self.light.as_str())
+        self.order.get(self.index).map(String::as_str)
     }
 
-    pub fn has_dark(&self) -> bool {
-        !self.dark.is_empty()
-    }
-
-    pub fn end(&mut self, how: Ended) {
-        if self.running() {
-            self.ended = Some(how);
+    /// Note whether the light that's up came on, and go on to the next.
+    pub fn answer(&mut self, works: bool) {
+        if let Some(id) = self.order.get(self.index) {
+            self.works.insert(id.clone(), works);
+            self.index += 1;
         }
     }
 
-    /// Time for [`LineCheck::advance`].
-    pub fn due(&self, now: f64) -> bool {
-        let limit = if self.held {
-            HOLD_LIMIT
-        } else {
-            SECONDS_PER_LIGHT
-        };
-        self.running() && now - self.since >= limit
+    /// Back to the light before, to answer it again. From the results, that's
+    /// the last light.
+    pub fn previous(&mut self) {
+        self.index = self.index.saturating_sub(1);
     }
 
-    /// This light's time is up. Goes one light at a time however late it is,
-    /// so a stall never skips a light nobody got to see.
-    pub fn advance(&mut self, order: &[String], now: f64) {
-        if self.held {
-            self.end(Ended::TimedOut);
-        } else {
-            self.forward(order, now);
-        }
-    }
-
-    fn forward(&mut self, order: &[String], now: f64) {
-        self.passed.insert(self.light.clone());
-        if self.index + 1 < order.len() {
-            self.show(order, self.index + 1, now);
-        } else {
-            self.end(Ended::Finished);
-        }
-    }
-
-    fn show(&mut self, order: &[String], index: usize, now: f64) {
-        self.index = index;
-        self.light = order[index].clone();
-        self.since = now;
-    }
-
-    pub fn hold(&mut self, on: bool, now: f64) {
-        if self.running() {
-            self.held = on;
-            self.since = now;
-        }
-    }
-
-    /// The next light (which finishes on the last one) or the one before.
-    /// `from` is the light the person was looking at: a press that lands just
-    /// after the check moved on by itself doesn't move it twice.
-    pub fn step(&mut self, order: &[String], from: &str, back: bool, now: f64) {
-        if !self.running() || from != self.light {
-            return;
-        }
-        if back {
-            self.show(order, self.index.saturating_sub(1), now);
-        } else {
-            self.forward(order, now);
-        }
-    }
-
-    /// Note that a light did or didn't come on. While it's running, saying one
-    /// didn't holds there, back on that light if the check had moved on.
-    pub fn mark(&mut self, order: &[String], light: &str, dark: bool, now: f64) {
-        if !dark {
-            self.dark.remove(light);
-            self.since = now;
-            return;
-        }
-        let Some(index) = order.iter().position(|id| id == light) else {
-            return;
-        };
-        self.dark.insert(light.to_string());
-        if self.running() {
-            self.held = true;
-            self.show(order, index, now);
-        }
-    }
-
-    /// Catch up after the lights or their order changed: stay on the same
-    /// light, or take the next if it's gone. False when none are left.
-    pub fn follow(&mut self, order: &[String], now: f64) -> bool {
-        self.dark.retain(|id| order.contains(id));
-        self.passed.retain(|id| order.contains(id));
-        if let Some(i) = order.iter().position(|id| *id == self.light) {
-            self.index = i;
-        } else if let Some(last) = order.len().checked_sub(1) {
-            self.show(order, self.index.min(last), now);
-        } else {
-            return false;
-        }
-        true
-    }
-
-    /// `cable` is every light in cable order, including those that can't be
-    /// checked: they still pass the signal on.
-    pub fn state(&self, order: &[String], cable: &[String]) -> LineCheckState {
+    pub fn state(&self) -> LineCheckState {
         LineCheckState {
-            light: self.light.clone(),
+            light: self.lit().map(String::from),
             position: self.index + 1,
-            count: order.len(),
-            held: self.held,
-            ended: self.ended,
-            dark: self.hints(cable),
-            skipped: cable
+            count: self.order.len(),
+            answers: self.answers(),
+            skipped: self
+                .cable
                 .iter()
-                .filter(|id| !order.contains(id))
+                .filter(|id| !self.order.contains(id))
                 .cloned()
                 .collect(),
         }
     }
 
-    fn hints(&self, cable: &[String]) -> Vec<DarkLight> {
-        // The signal gets at least as far as the last light that had its turn
-        // and wasn't marked. After that, the first dark one is where to look.
-        let last_lit = cable
+    fn answers(&self) -> Vec<Answer> {
+        // The signal gets at least as far as the last light that came on.
+        // After that, the first one that didn't is where to look.
+        let last_on = self
+            .cable
             .iter()
-            .rposition(|id| self.passed.contains(id) && !self.dark.contains(id));
+            .rposition(|id| self.works.get(id) == Some(&true));
         let mut first: Option<&String> = None;
-        cable
-            .iter()
-            .enumerate()
-            .filter(|(_, id)| self.dark.contains(*id))
-            .map(|(i, id)| {
-                let hint = if last_lit.is_some_and(|lit| i < lit) {
-                    Hint::Light
-                } else if let Some(first) = first {
-                    Hint::After {
-                        first: first.clone(),
-                    }
-                } else {
-                    first = Some(id);
-                    Hint::Cable {
-                        before: i.checked_sub(1).map(|b| cable[b].clone()),
-                    }
-                };
-                DarkLight {
-                    light: id.clone(),
-                    hint,
-                }
-            })
-            .collect()
+        let mut answers = Vec::new();
+        for (i, id) in self.cable.iter().enumerate() {
+            let Some(&works) = self.works.get(id) else {
+                continue;
+            };
+            let hint = if works {
+                None
+            } else if last_on.is_some_and(|on| i < on) {
+                Some(Hint::Light)
+            } else if let Some(first) = first {
+                Some(Hint::After {
+                    first: first.clone(),
+                })
+            } else {
+                first = Some(id);
+                Some(Hint::Cable {
+                    before: i.checked_sub(1).map(|b| self.cable[b].clone()),
+                })
+            };
+            answers.push(Answer {
+                light: id.clone(),
+                works,
+                hint,
+            });
+        }
+        answers
     }
 }
 
@@ -268,12 +158,20 @@ mod tests {
         s.split_whitespace().map(String::from).collect()
     }
 
-    fn hints(check: &LineCheck, cable: &[String]) -> Vec<(String, Hint)> {
-        check
-            .state(cable, cable)
-            .dark
+    /// A check of `cable` answered in turn: y for yes, n for no.
+    fn answered(cable: &str, said: &str) -> LineCheck {
+        let mut c = LineCheck::start(ids(cable), ids(cable)).unwrap();
+        for a in said.chars() {
+            c.answer(a == 'y');
+        }
+        c
+    }
+
+    fn hints(c: &LineCheck) -> Vec<(String, Hint)> {
+        c.state()
+            .answers
             .into_iter()
-            .map(|d| (d.light, d.hint))
+            .filter_map(|a| Some((a.light, a.hint?)))
             .collect()
     }
 
@@ -284,161 +182,84 @@ mod tests {
     }
 
     #[test]
-    fn walks_the_lights_by_the_clock() {
-        let order = ids("a b c");
-        let mut c = LineCheck::start(&order, 10.0).unwrap();
+    fn answers_each_light_in_turn() {
+        let mut c = LineCheck::start(ids("a b c"), ids("a b c")).unwrap();
         assert_eq!(c.lit(), Some("a"));
-        assert!(!c.due(12.4));
-        assert!(c.due(12.5));
-        c.advance(&order, 12.5);
+        c.answer(true);
+        c.answer(false);
+        let st = c.state();
+        assert_eq!(
+            (st.light.as_deref(), st.position, st.count),
+            (Some("c"), 3, 3)
+        );
+        assert_eq!(st.answers.len(), 2);
+        // Back to b, and it came on after all.
+        c.previous();
         assert_eq!(c.lit(), Some("b"));
-        // A long stall still shows every light for its whole time.
-        assert!(c.due(60.0));
-        c.advance(&order, 60.0);
-        assert_eq!(c.lit(), Some("c"));
-        assert!(!c.due(62.0));
-        c.advance(&order, 62.5);
+        c.answer(true);
+        c.answer(true);
         assert_eq!(c.lit(), None);
-        assert!(!c.due(1000.0));
-        assert_eq!(c.state(&order, &order).ended, Some(Ended::Finished));
+        assert!(
+            c.state()
+                .answers
+                .iter()
+                .all(|a| a.works && a.hint.is_none())
+        );
+        // A stray answer once it's done changes nothing; Previous reopens c.
+        c.answer(false);
+        assert!(hints(&c).is_empty());
+        c.previous();
+        assert_eq!(c.lit(), Some("c"));
+        c.previous();
+        c.previous();
+        c.previous();
+        assert_eq!(c.lit(), Some("a"));
     }
 
     #[test]
     fn nothing_to_check() {
-        assert!(LineCheck::start(&[], 0.0).is_none());
-    }
-
-    #[test]
-    fn hold_stops_the_clock_and_gives_up_in_the_end() {
-        let order = ids("a b");
-        let mut c = LineCheck::start(&order, 0.0).unwrap();
-        c.hold(true, 1.0);
-        assert!(!c.due(600.0));
-        // Stepping by hand stays on hold, and starts the wait again.
-        c.step(&order, "a", false, 500.0);
-        assert_eq!(c.lit(), Some("b"));
-        assert!(!c.due(1099.0));
-        assert!(c.due(1100.0));
-        c.advance(&order, 1100.0);
-        assert_eq!(c.state(&order, &order).ended, Some(Ended::TimedOut));
-
-        // Carrying on gives the light its whole time again.
-        let mut c = LineCheck::start(&order, 0.0).unwrap();
-        c.hold(true, 2.0);
-        c.hold(false, 100.0);
-        assert!(!c.due(102.0));
-        assert!(c.due(102.5));
-    }
-
-    #[test]
-    fn steps_back_and_on_from_the_light_the_person_saw() {
-        let order = ids("a b c");
-        let mut c = LineCheck::start(&order, 0.0).unwrap();
-        c.step(&order, "a", true, 1.0);
-        assert_eq!(c.lit(), Some("a"));
-        c.advance(&order, 3.5);
-        // This press was for a, which has just gone.
-        c.step(&order, "a", false, 3.6);
-        assert_eq!(c.lit(), Some("b"));
-        c.step(&order, "b", false, 4.0);
-        c.step(&order, "c", true, 5.0);
-        assert_eq!(c.lit(), Some("b"));
-        assert!(!c.due(7.0));
-        c.step(&order, "b", false, 7.0);
-        c.step(&order, "c", false, 8.0);
-        assert_eq!(c.state(&order, &order).ended, Some(Ended::Finished));
-    }
-
-    #[test]
-    fn marking_a_light_holds_on_it() {
-        let order = ids("a b c");
-        let mut c = LineCheck::start(&order, 0.0).unwrap();
-        c.advance(&order, 2.5);
-        // A beat late: b is up already, but a is the one that didn't light.
-        c.mark(&order, "a", true, 2.6);
-        assert_eq!(c.lit(), Some("a"));
-        assert!(!c.due(60.0));
-        assert_eq!(
-            hints(&c, &order),
-            [("a".into(), Hint::Cable { before: None })]
-        );
-        // The cable's back in and it came on.
-        c.mark(&order, "a", false, 70.0);
-        assert!(!c.has_dark());
-        assert_eq!(c.lit(), Some("a"));
-        c.mark(&order, "nope", true, 71.0);
-        assert!(!c.has_dark());
+        assert!(LineCheck::start(vec![], ids("a")).is_none());
     }
 
     #[test]
     fn a_break_in_the_cable_points_at_the_first_dark_light() {
-        let order = ids("a b c d");
-        let mut c = LineCheck::start(&order, 0.0).unwrap();
-        c.step(&order, "a", false, 1.0);
-        c.step(&order, "b", false, 2.0);
-        c.mark(&order, "c", true, 3.0);
-        assert_eq!(hints(&c, &order), [("c".into(), cable("b"))]);
-        c.step(&order, "c", false, 4.0);
-        c.mark(&order, "d", true, 5.0);
+        assert_eq!(
+            hints(&answered("a b c", "n")),
+            [("a".into(), Hint::Cable { before: None })]
+        );
         let after = Hint::After { first: "c".into() };
         assert_eq!(
-            hints(&c, &order),
+            hints(&answered("a b c d", "yynn")),
             [("c".into(), cable("b")), ("d".into(), after)]
         );
     }
 
     #[test]
     fn a_later_light_coming_on_points_at_the_light_itself() {
-        let order = ids("a b c d");
-        let mut c = LineCheck::start(&order, 0.0).unwrap();
-        c.step(&order, "a", false, 1.0);
-        c.mark(&order, "b", true, 2.0);
-        c.step(&order, "b", false, 3.0);
-        // c is up, but it hasn't had its turn, so nobody can say yet.
-        assert_eq!(hints(&c, &order), [("b".into(), cable("a"))]);
-        c.step(&order, "c", false, 4.0);
-        assert_eq!(hints(&c, &order), [("b".into(), Hint::Light)]);
-        // The last one's cable is a separate problem.
-        c.mark(&order, "d", true, 5.0);
+        // c hasn't had its answer yet, so nobody can say.
         assert_eq!(
-            hints(&c, &order),
+            hints(&answered("a b c d", "yn")),
+            [("b".into(), cable("a"))]
+        );
+        assert_eq!(
+            hints(&answered("a b c d", "yny")),
+            [("b".into(), Hint::Light)]
+        );
+        // The last one's cable is a separate problem.
+        assert_eq!(
+            hints(&answered("a b c d", "ynyn")),
             [("b".into(), Hint::Light), ("d".into(), cable("c"))]
         );
     }
 
     #[test]
     fn a_light_that_cant_be_checked_still_carries_the_cable() {
-        let order = ids("a c");
-        let mut c = LineCheck::start(&order, 0.0).unwrap();
-        c.step(&order, "a", false, 1.0);
-        c.mark(&order, "c", true, 2.0);
-        let st = c.state(&order, &ids("a b c"));
-        assert_eq!((st.position, st.count), (2, 2));
+        let mut c = LineCheck::start(ids("a c"), ids("a b c")).unwrap();
+        c.answer(true);
+        c.answer(false);
+        let st = c.state();
+        assert_eq!((st.position, st.count), (3, 2));
         assert_eq!(st.skipped, ["b"]);
-        assert_eq!(st.dark[0].hint, cable("b"));
-    }
-
-    #[test]
-    fn marks_the_last_light_after_it_finished() {
-        let order = ids("a b");
-        let mut c = LineCheck::start(&order, 0.0).unwrap();
-        c.advance(&order, 2.5);
-        c.advance(&order, 5.0);
-        c.mark(&order, "b", true, 6.0);
-        assert_eq!(c.lit(), None);
-        assert_eq!(hints(&c, &order), [("b".into(), cable("a"))]);
-    }
-
-    #[test]
-    fn follows_the_lights_as_they_change() {
-        let mut c = LineCheck::start(&ids("a b c"), 0.0).unwrap();
-        c.advance(&ids("a b c"), 2.5);
-        assert!(c.follow(&ids("b c a"), 3.0));
-        assert_eq!((c.lit(), c.index), (Some("b"), 0));
-        assert!(c.follow(&ids("c a"), 4.0));
-        assert_eq!(c.lit(), Some("c"));
-        assert!(c.follow(&ids("a"), 5.0));
-        assert_eq!(c.lit(), Some("a"));
-        assert!(!c.follow(&[], 6.0));
+        assert_eq!(st.answers[1].hint, Some(cable("b")));
     }
 }

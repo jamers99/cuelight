@@ -27,7 +27,7 @@
   const phone = $derived(width < 700);
   const laptop = $derived(!!conn.session && !conn.remote);
   const agentBusy = $derived(laptop && !!meta?.agents.on && !!meta?.agents.busy);
-  const checking = $derived(!!conn.state?.line_check && conn.state.line_check.ended === null);
+  const checking = $derived(!!conn.state?.line_check?.light);
   const noLights = $derived(conn.state?.show.lights.length === 0);
 
   // Show mode is for running the show, so it always shows the cues.
@@ -129,7 +129,7 @@
               />
             {/if}
           </section>
-          <!-- The lights can't be changed during a line check. -->
+          <!-- The lights can't be changed during the preshow check. -->
           {#if !showMode && !checking}
             <Programmer />
           {/if}

@@ -1,8 +1,9 @@
-// The line check: lights come up one at a time in cable order while someone
-// watches. Starting it, and what to say about a light that didn't come on.
+// The preshow check (the engine's line check): one light at a time in cable
+// order, and the person says whether it came on. Starting it, and what to say
+// about a light that didn't.
 import { conn } from './connection.svelte';
 import { dialogs } from './dialogs.svelte';
-import type { DarkLight, Frame, Light, LineCheckState, State } from './types';
+import type { DarkLight, Frame, Light, State } from './types';
 
 /** Something on stage would go dark for the check: a live cue, or any light up. */
 export function stageInUse(st: State, frame: Frame | null): boolean {
@@ -13,7 +14,7 @@ export async function startLineCheck() {
   const st = conn.state;
   if (!st) return;
   if (stageInUse(st, conn.frame)) {
-    const ok = await dialogs.confirm('Start a line check?', {
+    const ok = await dialogs.confirm('Start the preshow check?', {
       body: 'The stage goes dark, then each light comes up on its own at full. When it ends, the stage goes back to how it is now.',
       ok: 'Start',
     });
@@ -22,7 +23,7 @@ export async function startLineCheck() {
   conn.send({ type: 'start_line_check' });
 }
 
-/** Where to look for a light the person marked. `lights` finds the names. */
+/** Where to look for a light that didn't come on. `lights` finds the names. */
 export function hintText(d: DarkLight, lights: Light[]): string {
   const find = (id: string) => lights.find((l) => l.id === id);
   const name = (id: string) => `“${find(id)?.name ?? id}”`;
@@ -34,17 +35,9 @@ export function hintText(d: DarkLight, lights: Light[]): string {
     case 'light': {
       const l = find(d.light);
       const own = l ? `address (${l.address}), mode (${l.fixture.mode})` : 'address, mode';
-      return `You didn't mark a light further along, so the signal seems to get past this one. Check the light's own ${own} and power.`;
+      return `A light further along came on, so the signal gets past this one. Check the light's own ${own} and power.`;
     }
     case 'after':
-      return `It's further along the cable than ${name(d.first)}, which you marked too. Sort that one out first.`;
+      return `It's further along the cable than ${name(d.first)}, which didn't come on either. Sort that one out first.`;
   }
-}
-
-export function endedTitle(ended: NonNullable<LineCheckState['ended']>): string {
-  return {
-    finished: 'Line check done',
-    stopped: 'Line check stopped',
-    timed_out: 'Line check stopped after 10 minutes on hold',
-  }[ended];
 }

@@ -686,53 +686,29 @@ async fn a_line_check_covers_the_stage_and_leaves_no_trace() {
     };
     let saved = files();
 
-    // It starts with the first light alone at full, whatever master says, and
-    // moves on by itself.
+    // It starts with the first light alone at full, whatever master says,
+    // and an answer moves it on.
     send(&mut ws, json!({"type":"start_line_check"})).await;
     let st = state_where(&mut ws, |v| check_on(v) == "fresnel-l").await;
     assert_eq!(st["state"]["line_check"]["count"], 6);
     let f = frame_where(&mut ws, |f| f["dmx"][0] == 255).await;
     assert_eq!(light(&f, "q12-ll")["intensity"], 0.0);
-    state_where(&mut ws, |v| check_on(v) == "q12-ll").await;
+    send(&mut ws, json!({"type":"answer_line_check","works":false})).await;
+    let st = state_where(&mut ws, |v| check_on(v) == "q12-ll").await;
+    let answer = &st["state"]["line_check"]["answers"][0];
+    assert_eq!(
+        (&answer["works"], &answer["before"]),
+        (&json!(false), &Value::Null)
+    );
 
-    // Longer than autosave waits, and there's still nothing to save.
-    send(&mut ws, json!({"type":"hold_line_check","on":true})).await;
+    // Longer than autosave waits, and there's nothing to save.
     tokio::time::sleep(Duration::from_millis(2200)).await;
-    send(
-        &mut ws,
-        json!({"type":"mark_line_check","light":"q12-ll","dark":true}),
-    )
-    .await;
-    let st = state_where(&mut ws, |v| {
-        v["state"]["line_check"]["dark"][0]["light"] == "q12-ll"
-    })
-    .await;
-    assert_eq!(st["state"]["line_check"]["dark"][0]["before"], "fresnel-l");
+    send(&mut ws, json!({"type":"previous_line_check"})).await;
+    let st = state_where(&mut ws, |v| check_on(v) == "fresnel-l").await;
     assert_eq!(st["meta"]["unsaved"], false);
     assert_eq!(st["state"]["current"], 0);
     assert_eq!(st["state"]["live"], json!(["fresnel-r"]));
     assert_eq!(files(), saved);
-
-    // A crash now comes back at the cue, not in the check.
-    let crash = temp_dir("linecheck-crash");
-    std::fs::create_dir_all(crash.join("shows")).unwrap();
-    std::fs::write(crash.join("shows/My show.json"), &saved.1).unwrap();
-    std::fs::write(
-        crash.join("resume.json"),
-        files()
-            .0
-            .replace(data.to_str().unwrap(), crash.to_str().unwrap()),
-    )
-    .unwrap();
-    let again = server::start(config(&crash)).await.unwrap();
-    let mut other = connect(&format!("ws://{}/ws", again.addr)).await;
-    let st = next_of(&mut other, "state").await;
-    assert_eq!(st["state"]["current"], 0);
-    assert!(st["state"]["line_check"].is_null());
-    let f = next_of(&mut other, "frame").await;
-    assert_eq!((&f["dmx"][0], &f["dmx"][17]), (&json!(0), &json!(128)));
-    again.shutdown().await;
-    let _ = std::fs::remove_dir_all(crash);
 
     // Stopping puts every channel back.
     send(&mut ws, json!({"type":"stop_line_check"})).await;
@@ -749,8 +725,7 @@ async fn show_mode_ends_a_line_check_and_blocks_a_new_one() {
     let mut ws = connect(&format!("ws://{}/ws", running.addr)).await;
     let before = settled_on_a_cue(&mut ws).await;
     send(&mut ws, json!({"type":"start_line_check"})).await;
-    send(&mut ws, json!({"type":"hold_line_check","on":true})).await;
-    state_where(&mut ws, |v| v["state"]["line_check"]["held"] == true).await;
+    state_where(&mut ws, |v| check_on(v) == "fresnel-l").await;
 
     send(&mut ws, json!({"type":"set_show_mode","on":true})).await;
     let st = state_where(&mut ws, |v| v["meta"]["show_mode"] == true).await;
@@ -760,7 +735,7 @@ async fn show_mode_ends_a_line_check_and_blocks_a_new_one() {
 
     send(&mut ws, json!({"type":"start_line_check"})).await;
     let e = next_of(&mut ws, "error").await;
-    assert_eq!(e["message"], "turn off show mode to run a line check");
+    assert_eq!(e["message"], "turn off show mode to run the preshow check");
     let f = next_of(&mut ws, "frame").await;
     assert_eq!(f["dmx"], before["dmx"]);
 

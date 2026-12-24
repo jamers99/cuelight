@@ -28,7 +28,7 @@
 
   <div class="body">
     {#if check}<LineCheck compact />{/if}
-    {#if check && check.ended === null}
+    {#if check?.light}
       <!-- Just the check while it runs: a stray tap on GO would end it. -->
     {:else if tab === 'run'}
       <section class="panel run" aria-label="Playback">
@@ -45,7 +45,7 @@
         <button
           class="led check"
           onclick={startLineCheck}
-          disabled={!conn.state?.show.lights.length}>Line check</button
+          disabled={!conn.state?.show.lights.length}>Preshow check</button
         >
         <Programmer />
       {/if}

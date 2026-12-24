@@ -103,26 +103,25 @@ export interface State {
 }
 
 export interface LineCheckState {
-  /** The light that's up, or was last. */
-  light: string;
+  /** The light that's up; null once every light has an answer. */
+  light: string | null;
   /** Which one it is, from 1. */
   position: number;
   count: number;
-  held: boolean;
-  /** Set once it's over and only the results are left to read. */
-  ended: 'finished' | 'stopped' | 'timed_out' | null;
-  /** Lights the person marked, in cable order. */
-  dark: DarkLight[];
+  /** The answers so far, in cable order. */
+  answers: Answer[];
   /** Lights the app can't bring up. */
   skipped: string[];
 }
 
-/** A light marked as not coming on, and where to look. */
-export type DarkLight = { light: string } & (
+/** A light that didn't come on, and where to look. */
+export type DarkLight = { light: string; works: false } & (
   | { look_at: 'cable'; before: string | null }
   | { look_at: 'light' }
   | { look_at: 'after'; first: string }
 );
+
+export type Answer = { light: string; works: true } | DarkLight;
 
 export interface OutputStatus {
   ok: boolean;
@@ -288,11 +287,9 @@ export type Command =
   | { type: 'remove_light'; id: string }
   | { type: 'set_cable_order'; lights: string[] }
   | { type: 'start_line_check' }
-  | { type: 'hold_line_check'; on: boolean }
-  | { type: 'step_line_check'; from: string; back?: boolean }
-  | { type: 'mark_line_check'; light: string; dark: boolean }
+  | { type: 'answer_line_check'; works: boolean }
+  | { type: 'previous_line_check' }
   | { type: 'stop_line_check' }
-  | { type: 'close_line_check' }
   | { type: 'set_agents'; on: boolean }
   | { type: 'new_agent_token' }
   | { type: 'set_remote'; on: boolean }

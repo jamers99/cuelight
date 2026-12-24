@@ -1,8 +1,8 @@
 <script lang="ts">
-  // The line check while it runs, then what was marked. Every screen shows it,
-  // so any of them can carry on or stop it if the one that started it is gone.
+  // The preshow check, one light at a time, then the results. Every screen
+  // shows it, so any of them can answer or stop it.
   import { conn } from './connection.svelte';
-  import { endedTitle, hintText, startLineCheck } from './linecheck';
+  import { hintText, startLineCheck } from './linecheck';
 
   let { compact = false }: { compact?: boolean } = $props();
 
@@ -10,8 +10,7 @@
   const check = $derived(st?.line_check ?? null);
   const lights = $derived(st?.show.lights ?? []);
   const light = $derived(lights.find((l) => l.id === check?.light));
-  const marked = $derived(!!check?.dark.some((d) => d.light === check.light));
-  const last = $derived(!!check && check.position === check.count);
+  const notOn = $derived(check?.answers.filter((a) => !a.works).length ?? 0);
   const nameOf = (id: string) => lights.find((l) => l.id === id)?.name ?? id;
 
   // Things that would otherwise make a good light look dead, or the check
@@ -19,83 +18,62 @@
   const notes = $derived.by(() => {
     const out: string[] = [];
     if (!st || !check) return out;
-    const status = conn.meta?.output_status;
-    if (conn.meta?.output === 'sim') out.push('The output is on Simulator, so nothing reaches the real lights.');
-    else if (status && !status.ok) out.push(`The lights may not be getting anything: ${status.text}.`);
-    if (st.blackout) out.push("Blackout is on. The check shows through it, and it's still on afterwards.");
-    if (st.master < 1) out.push(`Master is at ${Math.round(st.master * 100)}%. The check ignores it.`);
+    if (check.light) {
+      const status = conn.meta?.output_status;
+      if (conn.meta?.output === 'sim') out.push('The output is on Simulator, so nothing reaches the real lights.');
+      else if (status && !status.ok) out.push(`The lights may not be getting anything: ${status.text}.`);
+      if (st.blackout) out.push("Blackout is on. The check shows through it, and it's still on afterwards.");
+      if (st.master < 1) out.push(`Master is at ${Math.round(st.master * 100)}%. The check ignores it.`);
+    }
     if (check.skipped.length)
       out.push(`Left out, because the app can't bring them up: ${check.skipped.map(nameOf).join('; ')}.`);
     return out;
   });
 
-  function step(back: boolean) {
-    if (check) conn.send({ type: 'step_line_check', from: check.light, back });
-  }
-
-  function mark(dark: boolean) {
-    if (check) conn.send({ type: 'mark_line_check', light: check.light, dark });
-  }
+  const send = (type: 'previous_line_check' | 'stop_line_check') => conn.send({ type });
 </script>
 
-{#snippet found()}
-  {#if check?.dark.length}
-    <ul class="dark" aria-label="Lights that didn't come on">
-      {#each check.dark as d (d.light)}
-        <li><b>{nameOf(d.light)}</b> {hintText(d, lights)}</li>
-      {/each}
-    </ul>
-  {/if}
-{/snippet}
-
-{#if check && check.ended === null}
-  <section class={['line-check panel', { compact }]} aria-label="Line check">
+{#if check?.light}
+  <section class={['line-check panel', { compact }]} aria-label="Preshow check">
     <div class="lcd display" data-testid="line-check">
-      <span class="tag">Line check · {check.position} of {check.count}{check.held ? ' · paused' : ''}</span>
+      <span class="tag">Preshow check · {check.position} of {check.count}</span>
       <span class="name">{light?.name ?? check.light}</span>
       <span class="addr">DMX address {light?.address ?? '—'}</span>
     </div>
     <div class="keys">
-      <button onclick={() => step(true)} disabled={check.position === 1} tabindex="-1">Previous</button>
-      <button
-        class={['led', { on: check.held }]}
-        onclick={() => conn.send({ type: 'hold_line_check', on: !check.held })}
-        tabindex="-1">{check.held ? 'Carry on' : 'Pause'}</button
-      >
-      <button onclick={() => step(false)} tabindex="-1">{last ? 'Finish' : 'Next'}</button>
-      {#if marked}
-        <button class="wide" onclick={() => mark(false)} tabindex="-1">It's on now</button>
-      {:else}
-        <button class="wide primary" onclick={() => mark(true)} tabindex="-1">This one didn't light</button>
-      {/if}
-      <button class="wide danger" onclick={() => conn.send({ type: 'stop_line_check' })} tabindex="-1">Stop</button>
+      <button class="answer primary" onclick={() => conn.send({ type: 'answer_line_check', works: true })} tabindex="-1">Yes, it's on</button>
+      <button class="answer" onclick={() => conn.send({ type: 'answer_line_check', works: false })} tabindex="-1">No</button>
+      <button onclick={() => send('previous_line_check')} disabled={check.position === 1} tabindex="-1">Previous</button>
+      <button class="danger" onclick={() => send('stop_line_check')} tabindex="-1">Stop</button>
     </div>
+    {#if notes.length}
+      <div class="below">
+        {#each notes as n}<p class="note">{n}</p>{/each}
+      </div>
+    {/if}
+  </section>
+{:else if check}
+  <section class={['line-check over panel', { compact }]} aria-label="Preshow check">
     <div class="below">
-      {@render found()}
-      <p class="muted">Watch the lights: the app can't tell whether one comes on.</p>
+      <h3>Preshow check done</h3>
+      <p class="muted">
+        {notOn ? `${notOn} of ${check.count} didn't come on.` : `All ${check.count} came on.`}
+        The stage went back to how it was.
+      </p>
+      <ul class="results" aria-label="Results">
+        {#each check.answers as a (a.light)}
+          <li class={{ dark: !a.works }}>
+            <span class="row"><b>{nameOf(a.light)}</b><span class="said">{a.works ? 'On' : 'Not on'}</span></span>
+            {#if !a.works}<span class="hint">{hintText(a, lights)}</span>{/if}
+          </li>
+        {/each}
+      </ul>
       {#each notes as n}<p class="note">{n}</p>{/each}
     </div>
-  </section>
-{:else if check?.ended}
-  <section class={['line-check over panel', { compact }]} aria-label="Line check">
-    <div class="below">
-      <h3>{endedTitle(check.ended)}</h3>
-      {#if check.dark.length}
-        <p class="muted">You marked {check.dark.length === 1 ? 'this light' : `these ${check.dark.length} lights`} as not coming on.</p>
-      {:else}
-        <p class="muted">You didn't mark any lights.</p>
-      {/if}
-      {@render found()}
-      {#if check.ended !== 'stopped'}<p class="muted">The stage went back to how it was.</p>{/if}
-    </div>
     <div class="keys">
-      <!-- The last light has no next one to buy time, so it can still be
-           marked here. -->
-      {#if check.ended === 'finished' && !marked}
-        <button class="wide" onclick={() => mark(true)} tabindex="-1">The last one didn't light</button>
-      {/if}
+      <button onclick={() => send('previous_line_check')} tabindex="-1">Previous</button>
       <button onclick={startLineCheck} tabindex="-1">Check again</button>
-      <button class="primary" onclick={() => conn.send({ type: 'close_line_check' })} tabindex="-1">Close</button>
+      <button class="primary" onclick={() => send('stop_line_check')} tabindex="-1">Close</button>
     </div>
   </section>
 {/if}
@@ -132,16 +110,15 @@
   }
   .keys {
     display: grid;
-    grid-template-columns: repeat(6, 1fr);
+    grid-template-columns: repeat(2, 1fr);
     gap: 8px;
     align-content: center;
   }
   .keys button {
-    grid-column: span 2;
     min-height: 40px;
   }
-  .keys button.wide {
-    grid-column: span 3;
+  .keys .answer {
+    min-height: 56px;
   }
   .below {
     grid-column: 1 / -1;
@@ -166,28 +143,46 @@
   .note {
     color: var(--warn);
   }
-  .dark {
+  .results {
     list-style: none;
     margin: 0;
     padding: 0;
     display: grid;
-    gap: 6px;
+    gap: 4px;
     /* On a laptop a long list scrolls, so the stage stays in view. */
     max-height: 30vh;
     overflow-y: auto;
   }
-  .compact .dark {
+  .compact .results {
     max-height: none;
   }
-  .dark li {
-    padding: 8px 10px;
+  .results li {
+    display: grid;
+    gap: 2px;
+    padding: 6px 10px;
     border-radius: var(--radius-sm);
-    background: var(--accent-soft);
     font-size: var(--fs);
   }
-  .dark b {
-    display: block;
+  .results li.dark {
+    background: var(--accent-soft);
+  }
+  .row {
+    display: flex;
+    justify-content: space-between;
+    gap: 10px;
+  }
+  .row b {
     font-weight: 600;
+  }
+  .said {
+    font-family: var(--font-mono);
+    color: var(--muted);
+  }
+  .dark .said {
+    color: var(--accent);
+  }
+  .hint {
+    font-size: var(--fs-sm);
   }
   /* A phone, held in one hand next to the lights. */
   .compact {
@@ -197,14 +192,13 @@
     min-height: 9rem;
   }
   .compact .keys button {
-    min-height: 56px;
+    min-height: 48px;
   }
-  .compact .keys button.wide {
-    grid-column: 1 / -1;
+  .compact .keys .answer {
+    min-height: 72px;
   }
   .compact.over .keys button {
     flex: 1;
-    min-height: 48px;
   }
   @media (max-width: 860px) {
     .line-check {

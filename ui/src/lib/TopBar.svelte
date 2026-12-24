@@ -17,7 +17,7 @@
   const remoteOn = $derived(meta?.remote.on ?? false);
   const agentsOn = $derived(meta?.agents.on ?? false);
 
-  const checking = $derived(!!st?.line_check && st.line_check.ended === null);
+  const checking = $derived(!!st?.line_check?.light);
 
   let menu = $state<null | 'file' | 'output'>(null);
 
@@ -145,8 +145,8 @@
         class={['led', { on: checking }]}
         onclick={startLineCheck}
         disabled={checking || !st?.show.lights.length}
-        title="Bring up one light at a time, to find a loose DMX cable"
-        tabindex="-1">Line check</button
+        title="Bring up one light at a time and check it comes on"
+        tabindex="-1">Preshow check</button
       >
       {#if view === 'cues'}
         <button class={['led dmx-btn', { on: showDmx }]} onclick={() => (showDmx = !showDmx)} tabindex="-1">DMX values</button>

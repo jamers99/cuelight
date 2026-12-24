@@ -194,7 +194,7 @@ fn tools() -> Vec<Value> {
         ),
         tool(
             "get_stage",
-            "What's on stage right now: each light's brightness (0-100) and color, the current and next cue, master, blackout, whether a fade is running and the fade override (seconds every fade takes, 0 for a snap, null when off). While line_check is true, someone is checking the DMX cables: the stage shows one light at a time instead, and the lights can't be changed.",
+            "What's on stage right now: each light's brightness (0-100) and color, the current and next cue, master, blackout, whether a fade is running and the fade override (seconds every fade takes, 0 for a snap, null when off). While line_check is true, someone is running the preshow check of the lights and DMX cables: the stage shows one light at a time instead, and the lights can't be changed.",
             obj(json!({}), &[]),
             true,
         ),

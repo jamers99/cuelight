@@ -401,7 +401,7 @@ async fn agents_set_up_a_show_over_mcp() {
     let (msg, err) = mcp
         .tool("set_lights", json!({"all": true, "intensity": 50}))
         .await;
-    assert!(err && msg.contains("line check"), "{msg}");
+    assert!(err && msg.contains("preshow check"), "{msg}");
     send(&mut ws, json!({"type": "stop_line_check"})).await;
     state_where(&mut ws, |v| !running_check(v)).await;
 
@@ -623,7 +623,7 @@ async fn phones_join_with_the_code() {
             .any(|f| f["model"] == "Generic RGB")
     );
 
-    // A phone can start a line check, but not in show mode.
+    // A phone can run the preshow check, but not in show mode.
     send(&mut phone, json!({"type": "set_show_mode", "on": true})).await;
     state_where(&mut phone, |v| v["meta"]["show_mode"] == true).await;
     send(&mut phone, json!({"type": "start_line_check"})).await;
@@ -632,25 +632,15 @@ async fn phones_join_with_the_code() {
     send(&mut phone, json!({"type": "set_show_mode", "on": false})).await;
     state_where(&mut laptop, |v| v["meta"]["show_mode"] == false).await;
     send(&mut phone, json!({"type": "start_line_check"})).await;
-    send(&mut phone, json!({"type": "hold_line_check", "on": true})).await;
-    let held = |v: &Value| v["state"]["line_check"]["held"] == true;
-    state_where(&mut laptop, held).await;
-    // The phone goes to sleep: the check waits, and the laptop can stop it.
-    drop(phone);
-    tokio::time::sleep(Duration::from_secs(3)).await;
-    let mut other = connect(running.addr, &[]).await.unwrap();
-    let st = next_of(&mut other, "state").await;
-    assert!(held(&st) && st["state"]["line_check"]["ended"].is_null());
-    send(&mut other, json!({"type": "stop_line_check"})).await;
-    state_where(&mut laptop, |v| v["state"]["line_check"].is_null()).await;
-    // Back again, the phone can stop one too.
-    let mut phone = connect(lan, &[("Origin", &origin), ("Cookie", &cookie)])
-        .await
-        .unwrap();
-    send(&mut phone, json!({"type": "start_line_check"})).await;
-    state_where(&mut laptop, |v| v["state"]["line_check"].is_object()).await;
-    send(&mut phone, json!({"type": "stop_line_check"})).await;
-    state_where(&mut laptop, |v| v["state"]["line_check"].is_null()).await;
+    send(
+        &mut phone,
+        json!({"type": "answer_line_check", "works": true}),
+    )
+    .await;
+    state_where(&mut laptop, |v| v["state"]["line_check"]["position"] == 2).await;
+    // The laptop can stop it.
+    send(&mut laptop, json!({"type": "stop_line_check"})).await;
+    state_where(&mut phone, |v| v["state"]["line_check"].is_null()).await;
 
     // Forgetting devices drops the phone straight away.
     send(&mut laptop, json!({"type": "forget_devices"})).await;
