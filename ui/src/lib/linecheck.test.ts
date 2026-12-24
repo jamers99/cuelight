@@ -11,6 +11,9 @@ describe('hintText', () => {
   it('points at the cable from the light before, or the ENTTEC box', () => {
     expect(hint(0, [false])).toContain('output of the ENTTEC box');
     expect(hint(2, [true, true, false])).toContain('output of “B”, the light before it');
+    // A light the check left out is still on the cable.
+    const check = { lights: ['a', 'c'], answers: [true, false] };
+    expect(hintText(1, check, lights)).toContain('output of “B”');
   });
   it("points at the light's own settings when one further along came on", () => {
     expect(hint(1, [true, false, true])).toContain('address (11), mode (9 Channel) and power');
