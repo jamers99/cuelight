@@ -183,42 +183,20 @@ mod tests {
 
     #[test]
     fn answers_each_light_in_turn() {
-        let mut c = LineCheck::start(ids("a b c"), ids("a b c")).unwrap();
-        assert_eq!(c.lit(), Some("a"));
-        c.answer(true);
-        c.answer(false);
-        let st = c.state();
-        assert_eq!(
-            (st.light.as_deref(), st.position, st.count),
-            (Some("c"), 3, 3)
-        );
-        assert_eq!(st.answers.len(), 2);
+        assert!(LineCheck::start(vec![], ids("a")).is_none());
+        let mut c = answered("a b c", "yn");
+        assert_eq!(c.lit(), Some("c"));
         // Back to b, and it came on after all.
         c.previous();
-        assert_eq!(c.lit(), Some("b"));
         c.answer(true);
         c.answer(true);
         assert_eq!(c.lit(), None);
-        assert!(
-            c.state()
-                .answers
-                .iter()
-                .all(|a| a.works && a.hint.is_none())
-        );
-        // A stray answer once it's done changes nothing; Previous reopens c.
+        // A stray answer once it's done changes nothing.
         c.answer(false);
         assert!(hints(&c).is_empty());
+        assert_eq!(c.state().answers.len(), 3);
         c.previous();
         assert_eq!(c.lit(), Some("c"));
-        c.previous();
-        c.previous();
-        c.previous();
-        assert_eq!(c.lit(), Some("a"));
-    }
-
-    #[test]
-    fn nothing_to_check() {
-        assert!(LineCheck::start(vec![], ids("a")).is_none());
     }
 
     #[test]

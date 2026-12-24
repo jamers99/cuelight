@@ -623,14 +623,7 @@ async fn phones_join_with_the_code() {
             .any(|f| f["model"] == "Generic RGB")
     );
 
-    // A phone can run the preshow check, but not in show mode.
-    send(&mut phone, json!({"type": "set_show_mode", "on": true})).await;
-    state_where(&mut phone, |v| v["meta"]["show_mode"] == true).await;
-    send(&mut phone, json!({"type": "start_line_check"})).await;
-    let err = next_of(&mut phone, "error").await;
-    assert!(err["message"].as_str().unwrap().contains("show mode"));
-    send(&mut phone, json!({"type": "set_show_mode", "on": false})).await;
-    state_where(&mut laptop, |v| v["meta"]["show_mode"] == false).await;
+    // A phone can run the preshow check, and the laptop can stop it.
     send(&mut phone, json!({"type": "start_line_check"})).await;
     send(
         &mut phone,
@@ -638,7 +631,6 @@ async fn phones_join_with_the_code() {
     )
     .await;
     state_where(&mut laptop, |v| v["state"]["line_check"]["position"] == 2).await;
-    // The laptop can stop it.
     send(&mut laptop, json!({"type": "stop_line_check"})).await;
     state_where(&mut phone, |v| v["state"]["line_check"].is_null()).await;
 

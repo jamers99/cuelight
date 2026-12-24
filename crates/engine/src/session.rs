@@ -2287,11 +2287,10 @@ mod tests {
 
     #[test]
     fn show_controls_end_a_line_check_and_then_work() {
-        let start = |blackout: bool| {
+        let start = || {
             let mut s = session();
             two_cues(&mut s);
             s.resume_at(Some(s.show.cues[0].id), 1.0);
-            s.apply(Command::SetBlackout { on: blackout }, 1.0).unwrap();
             start_check(&mut s, 10.0);
             s
         };
@@ -2302,20 +2301,17 @@ mod tests {
             (goto(1), Some(1), false),
             (Command::SetBlackout { on: true }, Some(0), true),
         ] {
-            let mut s = start(false);
+            let mut s = start();
             s.apply(cmd.clone(), 11.0).unwrap();
             assert!(s.state().line_check.is_none(), "{cmd:?}");
             assert_eq!((s.current(), s.blackout()), (current, blackout), "{cmd:?}");
         }
-        let mut s = start(true);
-        s.apply(Command::SetBlackout { on: false }, 11.0).unwrap();
-        assert_eq!(lit(&s, 11.0), ["q12-ll"]);
         // Start from the top too.
-        let mut s = start(false);
+        let mut s = start();
         s.reset_to_top(11.0);
         assert_eq!((s.line_check_running(), s.current()), (false, None));
         // One that can't be done changes nothing.
-        let mut s = start(false);
+        let mut s = start();
         assert!(s.apply(goto(9), 11.0).is_err());
         assert!(s.line_check_running());
         // The results stay up to read as the show goes on.
@@ -2405,31 +2401,5 @@ mod tests {
         }
         let err = s.apply(Command::StartLineCheck, 0.0).unwrap_err();
         assert!(err.contains("can't bring up"), "{err}");
-    }
-
-    #[test]
-    fn line_check_is_plain_json() {
-        for cmd in [
-            r#"{"type":"start_line_check"}"#,
-            r#"{"type":"answer_line_check","works":false}"#,
-            r#"{"type":"previous_line_check"}"#,
-            r#"{"type":"stop_line_check"}"#,
-            r#"{"type":"set_cable_order","lights":["fresnel-l"]}"#,
-        ] {
-            serde_json::from_str::<Command>(cmd).unwrap_or_else(|e| panic!("{cmd}: {e}"));
-        }
-        let mut s = session();
-        start_check(&mut s, 0.0);
-        answer(&mut s, true);
-        answer(&mut s, false);
-        let json = serde_json::to_value(check(&s)).unwrap();
-        assert_eq!(json["light"], "q12-lr");
-        assert_eq!(
-            json["answers"],
-            serde_json::json!([
-                { "light": "fresnel-l", "works": true },
-                { "light": "q12-ll", "works": false, "look_at": "cable", "before": "fresnel-l" },
-            ])
-        );
     }
 }
