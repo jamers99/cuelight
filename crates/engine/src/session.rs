@@ -144,8 +144,10 @@ pub enum Command {
     },
     /// Bring up the first light for the line check (`linecheck.rs`).
     StartLineCheck,
-    /// Whether the light that's up came on; then the next one.
+    /// Whether `light` came on; then the next one. An answer for a light
+    /// that isn't up (a double tap) is ignored.
     AnswerLineCheck {
+        light: String,
         works: bool,
     },
     /// Back to the light before, to answer it again.
@@ -1017,12 +1019,13 @@ impl Session {
                 self.line_check = Some(check);
                 Ok(done)
             }
-            Command::AnswerLineCheck { works } => {
-                if let Some(check) = &mut self.line_check {
-                    check.answer(works);
-                }
-                Ok(done)
-            }
+            Command::AnswerLineCheck { light, works } => Ok(Outcome {
+                ignored: !self
+                    .line_check
+                    .as_mut()
+                    .is_some_and(|c| c.answer(&light, works)),
+                ..done
+            }),
             Command::PreviousLineCheck => {
                 if let Some(check) = &mut self.line_check {
                     check.previous();
@@ -2166,8 +2169,11 @@ mod tests {
         s.state().line_check.expect("a line check")
     }
 
+    /// Answer for the light that's up.
     fn answer(s: &mut Session, works: bool) {
-        s.apply(Command::AnswerLineCheck { works }, 10.0).unwrap();
+        let light = check(s).light.expect("a light that's up");
+        let cmd = Command::AnswerLineCheck { light, works };
+        assert!(!s.apply(cmd, 10.0).unwrap().ignored);
     }
 
     /// Everything a line check has to leave alone.
@@ -2346,6 +2352,21 @@ mod tests {
         answer(&mut s, true);
         assert!(s.apply(Command::StartLineCheck, 11.5).unwrap().ignored);
         assert_eq!(check(&s).position, 2);
+    }
+
+    #[test]
+    fn a_double_tap_answers_only_one_light() {
+        let mut s = session();
+        start_check(&mut s, 0.0);
+        let tap: Command = serde_json::from_str(
+            r#"{"type":"answer_line_check","light":"fresnel-l","works":true}"#,
+        )
+        .unwrap();
+        assert!(!s.apply(tap.clone(), 1.0).unwrap().ignored);
+        // The second tap lands once q12-ll is up, and leaves it unanswered.
+        assert!(s.apply(tap, 1.1).unwrap().ignored);
+        let c = check(&s);
+        assert_eq!((c.light.as_deref(), c.answers.len()), (Some("q12-ll"), 1));
     }
 
     #[test]

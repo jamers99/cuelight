@@ -53,7 +53,8 @@ Preshow check (the line check in code, `crates/engine/src/linecheck.rs`):
 
 - A checklist: one light at a time in cable order, full white, and the person
   answers Yes or No for each; Previous goes back to answer one again. No
-  timer. It's a layer over the output only, past master and blackout. The
+  timer. An answer names its light, and one for a light that isn't up (a
+  double tap on a phone) is ignored. It's a layer over the output only, past master and blackout. The
   cue, live changes, fades and undo carry on underneath, and nothing about it
   is saved, so a crash comes back at the cue.
 - Refused in show mode in `App::apply`, where every way in meets, and turning

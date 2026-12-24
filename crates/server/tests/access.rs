@@ -627,7 +627,7 @@ async fn phones_join_with_the_code() {
     send(&mut phone, json!({"type": "start_line_check"})).await;
     send(
         &mut phone,
-        json!({"type": "answer_line_check", "works": true}),
+        json!({"type": "answer_line_check", "light": "fresnel-l", "works": true}),
     )
     .await;
     state_where(&mut laptop, |v| v["state"]["line_check"]["position"] == 2).await;

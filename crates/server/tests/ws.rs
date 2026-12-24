@@ -693,7 +693,11 @@ async fn a_line_check_covers_the_stage_and_leaves_no_trace() {
     assert_eq!(st["state"]["line_check"]["count"], 6);
     let f = frame_where(&mut ws, |f| f["dmx"][0] == 255).await;
     assert_eq!(light(&f, "q12-ll")["intensity"], 0.0);
-    send(&mut ws, json!({"type":"answer_line_check","works":false})).await;
+    send(
+        &mut ws,
+        json!({"type":"answer_line_check","light":"fresnel-l","works":false}),
+    )
+    .await;
     let st = state_where(&mut ws, |v| check_on(v) == "q12-ll").await;
     let answer = &st["state"]["line_check"]["answers"][0];
     assert_eq!(

@@ -287,7 +287,7 @@ export type Command =
   | { type: 'remove_light'; id: string }
   | { type: 'set_cable_order'; lights: string[] }
   | { type: 'start_line_check' }
-  | { type: 'answer_line_check'; works: boolean }
+  | { type: 'answer_line_check'; light: string; works: boolean }
   | { type: 'previous_line_check' }
   | { type: 'stop_line_check' }
   | { type: 'set_agents'; on: boolean }

@@ -84,12 +84,16 @@ impl LineCheck {
         self.order.get(self.index).map(String::as_str)
     }
 
-    /// Note whether the light that's up came on, and go on to the next.
-    pub fn answer(&mut self, works: bool) {
-        if let Some(id) = self.order.get(self.index) {
-            self.works.insert(id.clone(), works);
-            self.index += 1;
+    /// Note whether `light` came on and go on to the next, if it's the one
+    /// that's up. An answer for any other light, like a double tap's second
+    /// tap on a phone, is ignored and gives false.
+    pub fn answer(&mut self, light: &str, works: bool) -> bool {
+        if self.lit() != Some(light) {
+            return false;
         }
+        self.works.insert(light.to_string(), works);
+        self.index += 1;
+        true
     }
 
     /// Back to the light before, to answer it again. From the results, that's
@@ -162,7 +166,8 @@ mod tests {
     fn answered(cable: &str, said: &str) -> LineCheck {
         let mut c = LineCheck::start(ids(cable), ids(cable)).unwrap();
         for a in said.chars() {
-            c.answer(a == 'y');
+            let id = c.lit().unwrap().to_string();
+            assert!(c.answer(&id, a == 'y'));
         }
         c
     }
@@ -186,13 +191,15 @@ mod tests {
         assert!(LineCheck::start(vec![], ids("a")).is_none());
         let mut c = answered("a b c", "yn");
         assert_eq!(c.lit(), Some("c"));
+        // A second tap meant for b doesn't answer c.
+        assert!(!c.answer("b", false));
         // Back to b, and it came on after all.
         c.previous();
-        c.answer(true);
-        c.answer(true);
+        assert!(c.answer("b", true));
+        assert!(c.answer("c", true));
         assert_eq!(c.lit(), None);
         // A stray answer once it's done changes nothing.
-        c.answer(false);
+        assert!(!c.answer("c", false));
         assert!(hints(&c).is_empty());
         assert_eq!(c.state().answers.len(), 3);
         c.previous();
@@ -233,8 +240,8 @@ mod tests {
     #[test]
     fn a_light_that_cant_be_checked_still_carries_the_cable() {
         let mut c = LineCheck::start(ids("a c"), ids("a b c")).unwrap();
-        c.answer(true);
-        c.answer(false);
+        c.answer("a", true);
+        c.answer("c", false);
         let st = c.state();
         assert_eq!((st.position, st.count), (3, 2));
         assert_eq!(st.skipped, ["b"]);

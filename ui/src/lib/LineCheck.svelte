@@ -31,6 +31,8 @@
   });
 
   const send = (type: 'previous_line_check' | 'stop_line_check') => conn.send({ type });
+  // Says which light it's for, so a double tap can't answer the next one too.
+  const answer = (works: boolean) => check?.light && conn.send({ type: 'answer_line_check', light: check.light, works });
 </script>
 
 {#if check?.light}
@@ -41,8 +43,8 @@
       <span class="addr">DMX address {light?.address ?? '—'}</span>
     </div>
     <div class="keys">
-      <button class="answer primary" onclick={() => conn.send({ type: 'answer_line_check', works: true })} tabindex="-1">Yes, it's on</button>
-      <button class="answer" onclick={() => conn.send({ type: 'answer_line_check', works: false })} tabindex="-1">No</button>
+      <button class="answer primary" onclick={() => answer(true)} tabindex="-1">Yes, it's on</button>
+      <button class="answer" onclick={() => answer(false)} tabindex="-1">No</button>
       <button onclick={() => send('previous_line_check')} disabled={check.position === 1} tabindex="-1">Previous</button>
       <button class="danger" onclick={() => send('stop_line_check')} tabindex="-1">Stop</button>
     </div>
