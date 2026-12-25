@@ -51,7 +51,7 @@ Playback rules:
 
 Preshow check (`Check` in `crates/engine/src/session.rs`):
 
-- One light at a time in DMX address order, alone at full white past master
+- One light at a time in cable order, alone at full white past master
   and blackout, and the person answers Yes or No (Previous goes back). An
   answer names its light, so a double tap is ignored. Lights the app can't
   bring up are left out. It only replaces the output: nothing underneath
@@ -59,9 +59,15 @@ Preshow check (`Check` in `crates/engine/src/session.rs`):
 - Any other command but master and the fade override ends it first, then runs
   as normal. Refused in show mode (`App::apply`), and show mode ends it.
 - The results stay up until closed. The hints (`ui/src/lib/linecheck.ts`)
-  point at the cable from the light before by address (or the ENTTEC box), at
+  point at the cable from the light before it (or the ENTTEC box), at
   the light's own address, mode and power if a later one came on, or at the
   first No to sort out first.
+- The cable order is set in the Lights table under Fixtures, which is listed in
+  it. It's `Show::cable_order`, apart from `lights`, whose order the controller
+  faders go by; read it with `Show::on_cable`. By address until it's set, then
+  new lights go on the end. New show copies it with the lights. James's cable
+  runs from the right (Fresnel R, by the booth) to the left, against the
+  addresses.
 
 Decisions made while building:
 

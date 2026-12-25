@@ -45,9 +45,12 @@ Cue, which uses each cue's own time. The saved cue times don't change.
 ### Preshow check
 
 Press **Preshow check** (top bar on the laptop, **Stage** on a phone) to bring
-up one light at a time at full, in DMX address order, and answer **Yes, it's
-on** or **No** for each. At the end, each light that didn't come on gets a hint
-where to look. Stop or Close puts the stage back as it was. Not in show mode.
+up one light at a time at full, in cable order, and answer **Yes, it's on** or
+**No** for each. At the end, each light that didn't come on gets a hint where to
+look. The hints need to know how your DMX cable runs: under **Fixtures**, put the
+lights in the order it reaches them from the ENTTEC box (**Reverse cable order**
+turns the list around). Until you do, it goes by DMX address. Stop or Close puts
+the stage back as it was. Not in show mode.
 
 ## Phones and tablets
 

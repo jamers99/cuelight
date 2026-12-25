@@ -34,7 +34,7 @@
         {#each check.lights as id, i (id)}
           <li>
             <b>{nameOf(id)}</b><span class="said">{check.answers[i] ? 'On' : 'Not on'}</span>
-            {#if !check.answers[i]}<span class="muted">{hintText(i, check, lights)}</span>{/if}
+            {#if !check.answers[i]}<span class="muted">{hintText(i, check, lights, conn.state?.cable_order ?? [])}</span>{/if}
           </li>
         {/each}
       </ul>

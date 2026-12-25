@@ -12,6 +12,10 @@
 
   const lights = $derived(conn.state?.show.lights ?? []);
   const info = $derived(conn.state?.info ?? {});
+  // Listed in the order the DMX cable reaches them.
+  const cable = $derived(
+    (conn.state?.cable_order ?? []).flatMap((id) => lights.find((l) => l.id === id) ?? []),
+  );
   const problems = $derived(conn.state?.patch_problems ?? []);
   const groups = $derived(groupNames(lights));
   const editing = $derived(selection.ids.length === 1 ? lights.find((l) => l.id === selection.ids[0]) : undefined);
@@ -100,6 +104,14 @@
     }, 700);
   }
 
+  const setCable = (order: typeof lights) => conn.send({ type: 'set_cable_order', lights: order.map((l) => l.id) });
+
+  function moveOnCable(from: number, to: number) {
+    const order = [...cable];
+    order.splice(to, 0, ...order.splice(from, 1));
+    setCable(order);
+  }
+
   async function remove() {
     const l = editing;
     if (!l) return;
@@ -124,7 +136,12 @@
     </section>
 
     <section class="panel list">
-      <h2>Lights ({lights.length})</h2>
+      <div class="list-head">
+        <h2>Lights ({lights.length})</h2>
+        {#if lights.length > 1}
+          <button class="quiet small-btn" onclick={() => setCable([...cable].reverse())} title="Turn the cable order around" tabindex="-1">Reverse cable order</button>
+        {/if}
+      </div>
       {#if problems.length}
         <ul class="problems">
           {#each problems as p}<li>{p}</li>{/each}
@@ -133,13 +150,17 @@
       {#if lights.length === 0}
         <p class="muted">No lights yet. Find yours in the library on the right and add them.</p>
       {:else}
+        {#if lights.length > 1}
+          <p class="cable-hint muted small">Put them in the order the DMX cable reaches them, starting from the ENTTEC box. The preshow check follows it.</p>
+        {/if}
         <table>
           <thead>
-            <tr class="label"><th>Name</th><th>Fixture</th><th>Channels</th><th>Group</th></tr>
+            <tr class="label"><th>Cable</th><th>Name</th><th>Fixture</th><th>Channels</th><th>Group</th><th></th></tr>
           </thead>
           <tbody>
-            {#each [...lights].sort((a, b) => a.address - b.address) as l (l.id)}
+            {#each cable as l, i (l.id)}
               <tr class={{ sel: editing?.id === l.id }} onclick={() => selection.set([l.id])} data-patch={l.id}>
+                <td class="num muted">{i + 1}</td>
                 <td>{l.name}</td>
                 <td class="fixture">
                   {l.fixture.model}
@@ -148,6 +169,12 @@
                 </td>
                 <td class="num">{channelRange(l, info)}</td>
                 <td class="muted">{l.group ?? ''}</td>
+                <td class="move" onclick={(e) => e.stopPropagation()}>
+                  {#if lights.length > 1}
+                    <button class="icon" onclick={() => moveOnCable(i, i - 1)} disabled={i === 0} title="Earlier on the cable" aria-label="Move {l.name} up" tabindex="-1"><Icon name="up" size={14} /></button>
+                    <button class="icon" onclick={() => moveOnCable(i, i + 1)} disabled={i === cable.length - 1} title="Later on the cable" aria-label="Move {l.name} down" tabindex="-1"><Icon name="down" size={14} /></button>
+                  {/if}
+                </td>
               </tr>
             {/each}
           </tbody>
@@ -330,6 +357,15 @@
   .list {
     padding: 12px 14px 14px;
   }
+  .list-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .cable-hint {
+    margin-bottom: 10px;
+  }
   .problems {
     margin: 0 0 12px;
     padding: 8px 10px 8px 28px;
@@ -356,6 +392,14 @@
   td.num {
     font-family: var(--font-mono);
     font-size: var(--fs-sm);
+  }
+  td.move {
+    padding: 2px 0;
+    text-align: right;
+    white-space: nowrap;
+  }
+  .move button {
+    min-height: 26px;
   }
   tbody tr {
     cursor: pointer;

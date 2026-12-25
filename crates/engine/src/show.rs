@@ -149,6 +149,10 @@ pub struct Show {
     pub version: u32,
     pub name: String,
     pub lights: Vec<Light>,
+    /// Light ids in the order the DMX cable reaches them, from the ENTTEC
+    /// box. Empty until someone sets it. Read it with [`Show::on_cable`].
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub cable_order: Vec<String>,
     pub scenes: Vec<Scene>,
     pub cues: Vec<Cue>,
     #[serde(default)]
@@ -162,10 +166,22 @@ impl Show {
             version: SHOW_FILE_VERSION,
             name: name.to_string(),
             lights: Vec::new(),
+            cable_order: Vec::new(),
             scenes: Vec::new(),
             cues: Vec::new(),
             settings: Settings::default(),
             next_id: 1,
+        }
+    }
+
+    /// A new show with this one's lights and cable order, and no cues.
+    pub fn new_with_lights(&self, name: &str) -> Self {
+        Show {
+            lights: self.lights.clone(),
+            cable_order: self.cable_order.clone(),
+            // Light ids are numbered from it, so a new one can't clash.
+            next_id: self.next_id,
+            ..Show::empty(name)
         }
     }
 
@@ -222,6 +238,16 @@ impl Show {
 
     pub fn light(&self, id: &str) -> Option<&Light> {
         self.lights.iter().find(|l| l.id == id)
+    }
+
+    /// Every light in the order the DMX cable reaches them. Lights without a
+    /// place in the saved order come last, by address.
+    pub fn on_cable(&self) -> Vec<&Light> {
+        let place = |l: &Light| self.cable_order.iter().position(|id| *id == l.id);
+        let mut lights: Vec<&Light> = self.lights.iter().collect();
+        // Stable, so lights on the same address keep the list order.
+        lights.sort_by_key(|l| (place(l).unwrap_or(usize::MAX), l.address));
+        lights
     }
 
     /// Drop scenes no cue uses.

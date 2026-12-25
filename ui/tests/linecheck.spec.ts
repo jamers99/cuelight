@@ -69,6 +69,30 @@ test('goes through the lights one at a time, then shows the results', async ({ p
   await page.locator('.mode').click();
 });
 
+test('the check and its hints follow the cable order from Fixtures', async ({ page }) => {
+  await page.getByRole('button', { name: 'Fixtures', exact: true }).click();
+  const names = page.locator('tr[data-patch] td:nth-child(2)');
+  const byAddress = ['Fresnel L', 'Left stand, left', 'Left stand, right', 'Right stand, left', 'Right stand, right', 'Fresnel R'];
+  await expect(names).toHaveText(byAddress);
+  await page.getByRole('button', { name: 'Reverse cable order' }).click();
+  const reversed = [...byAddress].reverse();
+  await expect(names).toHaveText(reversed);
+  await page.getByRole('button', { name: 'Move Fresnel R down' }).click();
+  await expect(names.first()).toHaveText('Right stand, right');
+  // Moving a light doesn't open it for editing.
+  await expect(page.getByRole('region', { name: 'Edit light' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Move Fresnel R up' }).click();
+  await expect(names).toHaveText(reversed);
+
+  // The cable between the stands is out, so the whole left side is dark.
+  await start(page).click();
+  await expect(shown(page)).toContainText('Fresnel R');
+  await answer(page, 1, [true, true, true, false, false, false]);
+  await expect(results(page).nth(3)).toContainText('the output of “Right stand, left”, the light before it');
+  await expect(results(page).nth(4)).toContainText('than “Left stand, right”');
+  await key(page, 'Close').click();
+});
+
 test('a phone runs the check while the laptop follows along', async ({ page, browser }) => {
   await page.getByTestId('connect').click();
   const toggle = page.getByRole('switch', { name: 'Phones and tablets' });
