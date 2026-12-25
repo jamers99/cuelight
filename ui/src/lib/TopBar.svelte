@@ -138,6 +138,13 @@
       </div>
       <button class="icon" onclick={() => conn.send({ type: 'undo' })} disabled={!st?.can_undo} title="Undo (Ctrl+Z)" aria-label="Undo" tabindex="-1"><Icon name="undo" size={15} /></button>
       <button class="icon" onclick={() => conn.send({ type: 'redo' })} disabled={!st?.can_redo} title="Redo (Ctrl+Shift+Z)" aria-label="Redo" tabindex="-1"><Icon name="redo" size={15} /></button>
+      <button
+        class={['led', { on: !!st?.check }]}
+        onclick={() => conn.send({ type: 'start_check' })}
+        disabled={!!st?.check || !st?.show.lights.length}
+        title="Bring up one light at a time and check it comes on"
+        tabindex="-1">Preshow check</button
+      >
       {#if view === 'cues'}
         <button class={['led dmx-btn', { on: showDmx }]} onclick={() => (showDmx = !showDmx)} tabindex="-1">DMX values</button>
       {/if}

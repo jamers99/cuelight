@@ -293,6 +293,8 @@ fn server_command(app: &Arc<App>, cmd: ServerCommand) -> Result<(), String> {
                     Some(new)
                 } else {
                     inner.inhibitor = Some(new);
+                    // The stage goes back to the cue, ready for the show.
+                    inner.session.check = None;
                     None
                 }
             } else {
@@ -351,10 +353,11 @@ fn server_command(app: &Arc<App>, cmd: ServerCommand) -> Result<(), String> {
                 app.save(&mut inner, false)?;
             }
             // Empty cue list, and the same lights unless asked not to.
-            let mut show = Show::empty(name.trim());
-            if keep_lights {
-                show.lights = inner.session.show.lights.clone();
-            }
+            let show = if keep_lights {
+                inner.session.show.new_with_lights(name.trim())
+            } else {
+                Show::empty(name.trim())
+            };
             inner.session.replace_show(show);
             inner.show_path = path;
             inner.saved_once = false;

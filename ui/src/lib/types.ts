@@ -94,6 +94,10 @@ export interface State {
   can_redo: boolean;
   info: Record<string, LightInfo>;
   patch_problems: string[];
+  /** Every light's id, in the order the DMX cable reaches them. */
+  cable_order: string[];
+  /** The preshow check, or its results: the light that's up is lights[answers.length]. */
+  check: { lights: string[]; answers: boolean[] } | null;
 }
 
 export interface OutputStatus {
@@ -258,6 +262,9 @@ export type Command =
       reset_beam?: boolean;
     }
   | { type: 'remove_light'; id: string }
+  | { type: 'set_cable_order'; lights: string[] }
+  | { type: 'start_check' | 'previous_check' | 'stop_check' }
+  | { type: 'answer_check'; light: string; works: boolean }
   | { type: 'set_agents'; on: boolean }
   | { type: 'new_agent_token' }
   | { type: 'set_remote'; on: boolean }

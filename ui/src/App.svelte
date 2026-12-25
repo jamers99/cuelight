@@ -16,6 +16,7 @@
   import PhoneLayout from './lib/PhoneLayout.svelte';
   import Dialog from './lib/Dialog.svelte';
   import EmptyStage from './lib/EmptyStage.svelte';
+  import LineCheck from './lib/LineCheck.svelte';
 
   let showDmx = $state(false);
   let view = $state<'cues' | 'fixtures'>('cues');
@@ -106,6 +107,8 @@
       </div>
     {/if}
 
+    {#if conn.state?.check}<div class="check"><LineCheck /></div>{/if}
+
     {#if !conn.state}
       <div class="loading muted">Connecting to the lights…</div>
     {:else if view === 'fixtures' && !showMode}
@@ -190,6 +193,9 @@
     position: relative;
     flex: 1 0 auto;
     min-height: 300px;
+  }
+  .check {
+    padding: var(--gap) var(--gap) 0;
   }
   .loading {
     margin: auto;

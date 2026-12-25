@@ -8,6 +8,7 @@
   import Programmer from './Programmer.svelte';
   import CueList from './CueList.svelte';
   import EmptyStage from './EmptyStage.svelte';
+  import LineCheck from './LineCheck.svelte';
   import ModeSwitch from './ModeSwitch.svelte';
 
   const showMode = $derived(conn.meta?.show_mode ?? false);
@@ -24,7 +25,10 @@
   </header>
 
   <div class="body">
-    {#if tab === 'run'}
+    <!-- Just the check while it's up: a stray tap on GO would end it. -->
+    {#if conn.state?.check}
+      <LineCheck />
+    {:else if tab === 'run'}
       <section class="panel run" aria-label="Playback">
         <Playback compact />
         <LivePanel />
@@ -35,7 +39,12 @@
         <Stage mode={showMode ? 'view' : 'pick'} />
         {#if conn.state?.show.lights.length === 0 && !showMode}<EmptyStage />{/if}
       </section>
-      {#if !showMode}<Programmer />{/if}
+      {#if !showMode}
+        <button class="led start" onclick={() => conn.send({ type: 'start_check' })} disabled={!conn.state?.show.lights.length}
+          >Preshow check</button
+        >
+        <Programmer />
+      {/if}
     {/if}
   </div>
 
@@ -95,6 +104,10 @@
   .stage {
     position: relative;
     padding: 10px;
+  }
+  .start {
+    flex: none;
+    min-height: 44px;
   }
   /* The cue list fills what's left and scrolls on its own. */
   .body > :global(.cues) {

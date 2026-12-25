@@ -366,8 +366,7 @@ impl App {
                     .find(|p| !p.exists())
                     .expect("a free name");
                 let name = path.file_stem().unwrap().to_string_lossy().into_owned();
-                let mut show = Show::empty(&name);
-                show.lights = inner.session.show.lights.clone();
+                let show = inner.session.show.new_with_lights(&name);
                 inner.session.replace_show(show);
                 inner.show_path = path;
                 // Unsaved until it is, so autosave tries again if this fails.
@@ -522,6 +521,11 @@ impl App {
     pub fn apply(&self, cmd: Command) -> Result<(), String> {
         let now = self.now();
         let mut inner = self.lock();
+        // Every way in (screens, phones, agents, controllers) comes through
+        // here, and show mode ends a running check, so the two never overlap.
+        if cmd == Command::StartCheck && inner.inhibitor.is_some() {
+            return Err("turn off show mode to run the preshow check".into());
+        }
         let outcome = inner.session.apply(cmd, now)?;
         if outcome.show_changed {
             inner.dirty = true;

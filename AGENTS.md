@@ -14,14 +14,15 @@ Built: the engine, simulator and ENTTEC output, scenes and cues, show files,
 the Tauri window, agent control over MCP (for setup), fixture setup, the phone
 and tablet remote with a QR code, the lighting-desk design, installers (mise
 plus `cuelight install` on Linux, NSIS on Windows), APC mini mk2 pads and
-faders, and inputs and outputs as plug-ins (controller profile files, output
-plug-ins, the separate on-screen controller).
+faders, inputs and outputs as plug-ins (controller profile files, output
+plug-ins, the separate on-screen controller), and the preshow check.
 Confirmed on the real gear (Dec 22, 2026): the ENTTEC output, reconnecting
 after an unplug, the Pro holding its look while the app restarts, the EVE
 F-50Z, the phone remote, and a real release through mise. The EVE's strobe and
 dimmer speed ranges are still guesses (see its fixture file).
 Not yet tried: a real Claude Code client, a real Windows install, the APC
-mini mk2, and whether Omarchy honours the new ScreenSaver lock in show mode.
+mini mk2, the preshow check on real lights, and whether Omarchy honours the new
+ScreenSaver lock in show mode.
 James may only use the APC for fading by hand (issue #4), so don't build more
 for it unasked.
 
@@ -47,6 +48,26 @@ Playback rules:
 - Fades go by the clock, never by counting ticks.
 - Fixture channels get safe defaults, not just zero (strobe open, the light's
   own dimmer smoothing off so it doesn't fight the fades).
+
+Preshow check (`Check` in `crates/engine/src/session.rs`):
+
+- One light at a time in cable order, alone at full white past master
+  and blackout, and the person answers Yes or No (Previous goes back). An
+  answer names its light, so a double tap is ignored. Lights the app can't
+  bring up are left out. It only replaces the output: nothing underneath
+  changes and nothing is saved.
+- Any other command but master and the fade override ends it first, then runs
+  as normal. Refused in show mode (`App::apply`), and show mode ends it.
+- The results stay up until closed. The hints (`ui/src/lib/linecheck.ts`)
+  point at the cable from the light before it (or the ENTTEC box), at
+  the light's own address, mode and power if a later one came on, or at the
+  first No to sort out first.
+- The cable order is set in the Lights table under Fixtures, which is listed in
+  it. It's `Show::cable_order`, apart from `lights`, whose order the controller
+  faders go by; read it with `Show::on_cable`. By address until it's set, then
+  new lights go on the end. New show copies it with the lights. James's cable
+  runs from the right (Fresnel R, by the booth) to the left, against the
+  addresses.
 
 Decisions made while building:
 

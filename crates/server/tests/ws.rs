@@ -349,12 +349,36 @@ async fn save_as_open_and_new() {
     send(&mut ws, json!({"type":"record_cue","name":"Only"})).await;
     send(&mut ws, json!({"type":"save_as","name":"Nehemiah"})).await;
     state_where(&mut ws, |v| v["meta"]["show_file"] == "Nehemiah").await;
+    let order = json!([
+        "fresnel-r",
+        "q12-rr",
+        "q12-rl",
+        "q12-lr",
+        "q12-ll",
+        "fresnel-l"
+    ]);
+    send(&mut ws, json!({"type":"set_cable_order","lights":order})).await;
     send(&mut ws, json!({"type":"new_show","name":"Christmas"})).await;
     let st = state_where(&mut ws, |v| v["meta"]["show_file"] == "Christmas").await;
     assert_eq!(st["state"]["show"]["cues"].as_array().unwrap().len(), 0);
+    // The cable order goes with the lights.
+    assert_eq!(st["state"]["cable_order"], order);
     assert_eq!(st["state"]["show"]["lights"].as_array().unwrap().len(), 6);
     let shows = st["meta"]["shows"].as_array().unwrap();
     assert!(shows.contains(&json!("Nehemiah")) && shows.contains(&json!("Christmas")));
+    // A light added now can't share an id with one that came along.
+    let add =
+        json!({"type":"add_light","manufacturer":"Chauvet","model":"EVE F-50Z","mode":"3 Channel"});
+    send(&mut ws, add.clone()).await;
+    send(&mut ws, json!({"type":"new_show","name":"Easter"})).await;
+    state_where(&mut ws, |v| v["meta"]["show_file"] == "Easter").await;
+    send(&mut ws, add).await;
+    let st = state_where(&mut ws, |v| {
+        v["state"]["show"]["lights"].as_array().unwrap().len() == 8
+    })
+    .await;
+    let lights = &st["state"]["show"]["lights"];
+    assert_ne!(lights[6]["id"], lights[7]["id"]);
     send(&mut ws, json!({"type":"open","name":"Nehemiah"})).await;
     let st = state_where(&mut ws, |v| v["meta"]["show_file"] == "Nehemiah").await;
     assert_eq!(st["state"]["show"]["cues"][0]["name"], "Only");

@@ -42,6 +42,16 @@ To hurry or stretch fades on the night, use **Fade** under GO: Snap, 2s, 5s
 or 10s makes every fade take that time (Blackout too) until you set it back to
 Cue, which uses each cue's own time. The saved cue times don't change.
 
+### Preshow check
+
+Press **Preshow check** (top bar on the laptop, **Stage** on a phone) to bring
+up one light at a time at full, in cable order, and answer **Yes, it's on** or
+**No** for each. At the end, each light that didn't come on gets a hint where to
+look. The hints need to know how your DMX cable runs: under **Fixtures**, put the
+lights in the order it reaches them from the ENTTEC box (**Reverse cable order**
+turns the list around). Until you do, it goes by DMX address. Stop or Close puts
+the stage back as it was. Not in show mode.
+
 ## Phones and tablets
 
 Press **Connect** and turn on **Phones and tablets**. On the same Wi-Fi, scan

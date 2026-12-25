@@ -565,9 +565,19 @@ async fn phones_join_with_the_code() {
     state_where(&mut laptop, |v| v["state"]["fade_override"] == 2.0).await;
     send(&mut phone, json!({"type": "set_fade_override"})).await;
     state_where(&mut laptop, |v| v["state"]["fade_override"].is_null()).await;
+    // It can run the preshow check, which the laptop sees. Show mode ends it
+    // and won't start another.
+    send(&mut phone, json!({"type": "start_check"})).await;
+    state_where(&mut laptop, |v| v["state"]["check"].is_object()).await;
     // It can switch show mode on and off.
     send(&mut phone, json!({"type": "set_show_mode", "on": true})).await;
-    state_where(&mut laptop, |v| v["meta"]["show_mode"] == true).await;
+    state_where(&mut laptop, |v| {
+        v["meta"]["show_mode"] == true && v["state"]["check"].is_null()
+    })
+    .await;
+    send(&mut phone, json!({"type": "start_check"})).await;
+    let err = next_of(&mut phone, "error").await;
+    assert!(err["message"].as_str().unwrap().contains("show mode"));
     send(&mut phone, json!({"type": "set_show_mode", "on": false})).await;
     state_where(&mut laptop, |v| v["meta"]["show_mode"] == false).await;
     send(&mut phone, json!({"type": "set_agents", "on": true})).await;
